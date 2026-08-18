@@ -1,0 +1,304 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}Replies &amp; follow-ups · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-mail"/></svg>
+        Replies &amp; follow-ups
+      </h1>
+      <p class="page-sub">
+        Every lead that has been emailed, what came back, and whether a
+        follow-up is available. Nothing is ever sent automatically — a follow-up
+        goes out only when you review it and press <strong>Send follow-up</strong>.
+      </p>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn-outline" id="check-inbox">
+        <svg class="icon"><use href="#i-refresh"/></svg>
+        <span class="btn-label">Check inbox</span>
+        <span class="spinner" aria-hidden="true"></span>
+      </button>
+      <a class="btn btn-ghost" href="{% url 'outreach:history' %}">
+        <svg class="icon"><use href="#i-history"/></svg> Campaigns
+      </a>
+    </div>
+  </header>
+
+  <!-- Dashboard -->
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-chart"/></svg>
+        {% if campaign %}{{ campaign.label }}{% else %}All campaigns{% endif %}
+      </h2>
+      <div class="card-head-end">
+        {% if stats.last_checked %}
+          <span class="muted small">
+            Inbox last checked {{ stats.last_checked|date:"j M Y, H:i" }}
+          </span>
+        {% else %}
+          <span class="muted small">Inbox not checked yet</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="stats" id="fu-stats">
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-send"/></svg> Sent</div>
+        <div class="stat-n" data-stat="sent">{{ stats.sent }}</div>
+      </div>
+      <div class="stat stat-ok">
+        <div class="stat-k"><svg class="icon"><use href="#i-mail"/></svg> Replies</div>
+        <div class="stat-n" data-stat="replied">{{ stats.replied }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-clock"/></svg> No reply</div>
+        <div class="stat-n" data-stat="no_reply">{{ stats.no_reply }}</div>
+      </div>
+      <div class="stat stat-brand">
+        <div class="stat-k"><svg class="icon"><use href="#i-check-circle"/></svg> Follow-up ready</div>
+        <div class="stat-n" data-stat="ready">{{ stats.ready }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-refresh"/></svg> Follow-ups sent</div>
+        <div class="stat-n" data-stat="followup_sent">{{ stats.followup_sent }}</div>
+      </div>
+      <div class="stat stat-err">
+        <div class="stat-k"><svg class="icon"><use href="#i-x-circle"/></svg> Bounced</div>
+        <div class="stat-n" data-stat="bounced">{{ stats.bounced }}</div>
+      </div>
+      <div class="stat stat-err">
+        <div class="stat-k"><svg class="icon"><use href="#i-shield"/></svg> Unsubscribed</div>
+        <div class="stat-n" data-stat="unsubscribed">{{ stats.unsubscribed }}</div>
+      </div>
+    </div>
+
+    <p class="hint" style="margin-top:var(--sp-4)">
+      Maximum <strong>{{ stats.max_followups }}</strong> follow-up{{ stats.max_followups|pluralize }}
+      per lead, available after
+      {% for d in stats.delays %}{% if not forloop.first %}, then {% endif %}<strong>{{ d }}</strong> day{{ d|pluralize }}{% endfor %}.
+      Configure with <code>OUTREACH_FOLLOWUP_MAX</code> and
+      <code>OUTREACH_FOLLOWUP_DELAYS</code>.
+    </p>
+
+    <p class="banner is-hidden" id="inbox-status" style="margin-top:var(--sp-4)"></p>
+  </section>
+
+  <!-- Filters -->
+  <div class="toolbar">
+    <div class="filters" role="group" aria-label="Filter leads">
+      {% for key, label in filters %}
+        <a class="chip {% if key == filter %}is-active{% endif %}"
+           href="?filter={{ key }}{% if campaign %}&amp;campaign={{ campaign.id }}{% endif %}">{{ label }}</a>
+      {% endfor %}
+    </div>
+    {% if campaign %}
+      <a class="btn btn-ghost btn-sm" href="?filter={{ filter }}">
+        <svg class="icon icon-sm"><use href="#i-x"/></svg> Clear campaign filter
+      </a>
+    {% endif %}
+  </div>
+
+  <!-- Leads -->
+  {% if rows %}
+    <div class="fu-list">
+      {% for row in rows %}
+        <article class="card fu-card" data-lead="{{ row.lead.pk }}"
+                 data-state="{{ row.lead.reply_state }}">
+          <header class="fu-head">
+            <div class="fu-id">
+              <h3 class="fu-name">{{ row.lead.business_name }}</h3>
+              <p class="fu-meta mono">{{ row.lead.email }}</p>
+              <p class="fu-meta small">
+                {{ row.lead.campaign_label|default:"—" }}
+                {% if row.lead.city %} · {{ row.lead.city }}{% endif %}
+              </p>
+            </div>
+            <div class="fu-flags">
+              {% if row.lead.reply_state == 'replied' %}
+                <span class="pill pill-ok">
+                  <svg class="icon icon-sm"><use href="#i-mail"/></svg> Replied
+                </span>
+              {% elif row.lead.reply_state == 'bounced' %}
+                <span class="pill pill-err">
+                  <svg class="icon icon-sm"><use href="#i-x-circle"/></svg> Bounced
+                </span>
+              {% elif row.lead.reply_state == 'unsubscribed' %}
+                <span class="pill pill-err">
+                  <svg class="icon icon-sm"><use href="#i-shield"/></svg> Unsubscribed
+                </span>
+              {% else %}
+                <span class="pill">
+                  <svg class="icon icon-sm"><use href="#i-clock"/></svg> No reply
+                </span>
+              {% endif %}
+              {% if row.eligibility.sent_count %}
+                <span class="pill pill-accent">
+                  {{ row.eligibility.sent_count }} of {{ stats.max_followups }} sent
+                </span>
+              {% endif %}
+            </div>
+          </header>
+
+          <!-- The thread so far -->
+          <ol class="fu-thread">
+            <li class="fu-step is-done">
+              <svg class="icon icon-sm"><use href="#i-check"/></svg>
+              <span class="fu-step-label">Initial email sent</span>
+              <span class="fu-step-when mono">
+                {{ row.lead.sent_date|date:"j M Y"|default:"—" }}
+              </span>
+            </li>
+            {% for f in row.sent_followups %}
+              <li class="fu-step is-done">
+                <svg class="icon icon-sm"><use href="#i-check"/></svg>
+                <span class="fu-step-label">Follow-up #{{ f.number }} sent</span>
+                <span class="fu-step-when mono">{{ f.sent_date|date:"j M Y" }}</span>
+              </li>
+            {% endfor %}
+            {% if row.lead.reply_state == 'replied' %}
+              <li class="fu-step is-reply">
+                <svg class="icon icon-sm"><use href="#i-mail"/></svg>
+                <span class="fu-step-label">Replied — follow-ups stopped</span>
+                <span class="fu-step-when mono">
+                  {{ row.lead.replied_at|date:"j M Y"|default:"" }}
+                </span>
+              </li>
+            {% elif row.lead.reply_state == 'no_reply' %}
+              <li class="fu-step is-open">
+                <svg class="icon icon-sm"><use href="#i-x"/></svg>
+                <span class="fu-step-label">No reply</span>
+              </li>
+            {% endif %}
+          </ol>
+
+          {% if row.lead.reply_snippet %}
+            <p class="fu-snippet">
+              <svg class="icon icon-sm"><use href="#i-mail"/></svg>
+              <span>“{{ row.lead.reply_snippet }}”</span>
+            </p>
+          {% endif %}
+
+          <!-- Eligibility -->
+          <div class="fu-decision">
+            {% if row.eligibility.eligible %}
+              <p class="fu-verdict is-yes">
+                <svg class="icon"><use href="#i-check-circle"/></svg>
+                <span>Follow-up eligible: <strong>Yes</strong>
+                  (#{{ row.eligibility.next_number }})</span>
+              </p>
+              <button type="button" class="btn btn-primary btn-sm fu-create"
+                      data-url="{% url 'outreach:followup_create' row.lead.pk %}"
+                      data-name="{{ row.lead.business_name }}">
+                <svg class="icon icon-sm"><use href="#i-sparkles"/></svg>
+                <span class="btn-label">Create follow-up</span>
+                <span class="spinner" aria-hidden="true"></span>
+              </button>
+            {% else %}
+              <p class="fu-verdict is-no">
+                <svg class="icon"><use href="#i-info"/></svg>
+                <span>{{ row.eligibility.label }}</span>
+              </p>
+              {% if row.eligibility.waiting %}
+                <p class="fu-timing">
+                  Eligible
+                  <strong>{{ row.eligibility.eligible_at|date:"j M Y" }}</strong>
+                  — {{ row.eligibility.days_until }} day{{ row.eligibility.days_until|pluralize }} to go
+                </p>
+              {% endif %}
+            {% endif %}
+          </div>
+
+          <!-- A drafted follow-up awaiting review -->
+          {% if row.draft %}
+            <div class="fu-draft" data-followup="{{ row.draft.pk }}">
+              <h4 class="section-label">
+                <svg class="icon"><use href="#i-sparkles"/></svg>
+                Follow-up #{{ row.draft.number }} — awaiting your review
+              </h4>
+              <div class="email-shell">
+                <div class="email-row">
+                  <div class="email-row-label">To</div>
+                  <input type="text" class="fu-to mono" value="{{ row.draft.email }}"
+                         readonly aria-label="Recipient">
+                </div>
+                <div class="email-row">
+                  <div class="email-row-label">Subject</div>
+                  <input type="text" class="fu-subject" value="{{ row.draft.subject }}"
+                         readonly aria-label="Follow-up subject">
+                </div>
+                <div class="email-row">
+                  <div class="email-row-label">Body</div>
+                  <textarea class="fu-body" rows="9" readonly
+                            aria-label="Follow-up body">{{ row.draft.body }}</textarea>
+                </div>
+                <div class="email-row email-row-auto" style="border-bottom:0">
+                  <div class="email-row-label">Added</div>
+                  <p class="email-auto">{{ reply_line }}</p>
+                </div>
+              </div>
+              <p class="fu-error banner banner-err is-hidden"></p>
+              <footer class="draft-actions">
+                <button type="button" class="btn btn-ghost btn-sm fu-edit">
+                  <svg class="icon"><use href="#i-edit"/></svg> Edit
+                </button>
+                <button type="button" class="btn btn-primary btn-sm fu-save is-hidden">
+                  <svg class="icon"><use href="#i-check"/></svg> Save
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm fu-cancel-edit is-hidden">
+                  Cancel edit
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm fu-regen">
+                  <svg class="icon"><use href="#i-refresh"/></svg> Regenerate
+                </button>
+                <span class="spacer"></span>
+                <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost fu-discard">
+                  <svg class="icon"><use href="#i-x"/></svg> Cancel
+                </button>
+                <button type="button" class="btn btn-success btn-sm fu-send">
+                  <svg class="icon"><use href="#i-send"/></svg>
+                  <span class="btn-label">Send follow-up</span>
+                  <span class="spinner" aria-hidden="true"></span>
+                </button>
+              </footer>
+            </div>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <section class="card">
+      <div class="empty">
+        <span class="empty-art" aria-hidden="true">
+          <svg class="icon"><use href="#i-mail"/></svg>
+        </span>
+        <h3>Nothing to show</h3>
+        <p>
+          {% if filter != 'all' %}
+            No leads match this filter. Try <a href="?filter=all">All</a>.
+          {% else %}
+            Once a campaign has sent its first email, its leads appear here with
+            their reply state and follow-up options.
+          {% endif %}
+        </p>
+        <a class="btn btn-primary" href="{% url 'leads:index' %}">
+          <svg class="icon"><use href="#i-search"/></svg> Start a lead search
+        </a>
+      </div>
+    </section>
+  {% endif %}
+
+</main>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'outreach/js/followups.js' %}"
+          data-check-url="{% url 'outreach:check_inbox' %}"
+          data-has-password="{{ has_smtp_password_env|yesno:'1,' }}"></script>
+{% endblock %}

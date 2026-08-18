@@ -1,0 +1,63 @@
+# Lead Mapper: the application, and a reverse proxy that gets its own certificate.
+#
+#   cp .env.example .env      # then fill it in -- see DEPLOY.md section 6
+#   docker compose up -d --build
+#   docker compose exec web python manage.py createsuperuser
+#
+# Two services and two volumes. No database service: this application stores
+# everything in one SQLite file, which lives in the `data` volume.
+
+name: leadmapper
+
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # The proxy terminates TLS, so this is how Django learns the original
+      # request was HTTPS. Set here rather than in .env because it is a fact about
+      # this compose file, not a choice the operator makes.
+      DJANGO_TRUST_PROXY_TLS: "1"
+      DJANGO_DATA_DIR: /data
+    volumes:
+      # The database and the exports. The only thing here worth backing up.
+      - data:/data
+      # Read-only for the proxy: static files are built into the image, and this
+      # is how Caddy gets at them without a second copy of the code.
+      - static:/app/staticfiles
+    expose:
+      - "8000"
+    # No `ports:`. The application is reached through Caddy, and publishing 8000
+    # would also publish a plain-HTTP route straight past the TLS termination --
+    # which, on EC2, means past the security group's expectations too.
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+    environment:
+      # The hostname Caddy answers on and requests a certificate for. Set
+      # SITE_ADDRESS=:80 in .env to run plain HTTP with no certificate, which is
+      # what to do before DNS points at the box.
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      # Let's Encrypt emails this address about expiry problems.
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"      # HTTP/3
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - static:/srv/static:ro
+      # Certificates and ACME account keys. Losing this volume means requesting
+      # new certificates, which is rate limited -- keep it.
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  data:
+  static:
+  caddy_data:
+  caddy_config:

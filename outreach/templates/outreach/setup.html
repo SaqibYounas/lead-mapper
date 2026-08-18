@@ -1,0 +1,285 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}Select leads · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  <ol class="steps">
+    <li class="is-current"><span class="step-n">1</span> Select leads</li>
+    <li><span class="step-n">2</span> Analyse &amp; write, lead by lead</li>
+    <li><span class="step-n">3</span> Review</li>
+    <li><span class="step-n">4</span> Send</li>
+  </ol>
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-list"/></svg>
+        Select leads
+      </h1>
+      <p class="page-sub">
+        {{ campaign.label }} — confirm who to contact, then tell us who is
+        sending. Leads are then worked through one at a time: each website is
+        analysed and its email written before the next lead is started.
+      </p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-ghost" href="{% url 'leads:index' %}">
+        <svg class="icon"><use href="#i-arrow-left"/></svg> Back to map
+      </a>
+    </div>
+  </header>
+
+  <form id="setup-form">
+    <section class="card" style="margin-bottom:var(--sp-5)">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-mail"/></svg> Emailable leads
+          <span class="badge" id="selected-count">{{ eligible|length }}</span>
+        </h2>
+        <div class="card-head-end">
+          {% if eligible %}
+            <label class="check-label">
+              <input type="checkbox" class="check" id="check-all" checked
+                     aria-label="Select all leads">
+              Select all
+            </label>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if blocked_count or eligible %}
+        <div class="lead-split" style="grid-template-columns:repeat(3,1fr)">
+          <div class="split-cell">
+            <div class="split-n">{{ all_drafts|length }}</div>
+            <div class="split-k">Selected</div>
+          </div>
+          <div class="split-cell split-cell-ok">
+            <div class="split-n">{{ eligible|length }}</div>
+            <div class="split-k">Ready to contact</div>
+          </div>
+          <div class="split-cell split-cell-warn">
+            <div class="split-n">{{ blocked_count }}</div>
+            <div class="split-k">Already contacted</div>
+          </div>
+        </div>
+
+        <div class="filters filters-sm" id="row-filters" role="group"
+             aria-label="Filter leads">
+          <button type="button" class="chip is-active" data-rf="all">All</button>
+          <button type="button" class="chip" data-rf="ready">Ready</button>
+          <button type="button" class="chip" data-rf="contacted">Already contacted</button>
+          <button type="button" class="chip" data-rf="invalid">Invalid email</button>
+        </div>
+      {% endif %}
+
+      {% if all_drafts %}
+        <div class="table-wrap">
+          <div class="table-scroll">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th class="col-check"><span class="sr-only">Select</span></th>
+                  <th>Status</th>
+                  <th>Business</th>
+                  <th>Email</th>
+                  <th>Website</th>
+                  <th>Category</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in all_drafts %}
+                  <tr data-state="{{ row.state }}"
+                      {% if row.state == 'contacted' %}class="row-contacted"{% endif %}>
+                    <td class="col-check">
+                      {% if row.selectable %}
+                        <input type="checkbox" class="check lead-check" value="{{ row.draft.pk }}"
+                               checked aria-label="Select {{ row.draft.business_name }}">
+                      {% else %}
+                        <input type="checkbox" class="check" disabled
+                               aria-label="{{ row.draft.business_name }} cannot be contacted">
+                      {% endif %}
+                    </td>
+                    <td>
+                      <span class="state state-{{ row.state }}">
+                        <svg class="icon"><use href="#i-{{ row.icon }}"/></svg>
+                        {{ row.label }}
+                      </span>
+                      {% if row.note %}<span class="cell-sub">{{ row.note }}</span>{% endif %}
+                    </td>
+                    <td>
+                      <span class="cell-title">{{ row.draft.business_name }}</span>
+                      {% if row.draft.address %}
+                        <span class="cell-sub">{{ row.draft.address }}</span>
+                      {% endif %}
+                    </td>
+                    <td class="mono">{{ row.draft.email|default:"—" }}</td>
+                    <td class="mono">
+                      {% if row.draft.website %}
+                        <a href="{{ row.draft.website }}" target="_blank" rel="noopener noreferrer">
+                          {{ row.draft.website|cut:"https://"|cut:"http://"|truncatechars:28 }}
+                        </a>
+                      {% else %}
+                        <span class="muted">none</span>
+                      {% endif %}
+                    </td>
+                    <td>{{ row.draft.category }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {% if blocked_count %}
+          <p class="banner banner-warn" style="margin-top:var(--sp-4)">
+            <svg class="icon"><use href="#i-shield"/></svg>
+            <span>
+              <strong>{{ blocked_count }} lead(s) already contacted</strong> and
+              excluded — their checkboxes are disabled and they are not queued.
+              The address is checked again immediately before each send, so a
+              duplicate cannot slip through even if this page is stale.
+            </span>
+          </p>
+        {% endif %}
+      {% endif %}
+
+      {% if not eligible %}
+        <div class="empty">
+          <span class="empty-art" aria-hidden="true">
+            <svg class="icon"><use href="#i-mail"/></svg>
+          </span>
+          <h3>No emailable leads in this selection</h3>
+          <p>
+            None of these businesses published an email address. Email coverage
+            in OpenStreetMap is patchy — try a different category or a larger
+            city.
+          </p>
+          <a class="btn btn-outline" href="{% url 'leads:index' %}">
+            <svg class="icon"><use href="#i-search"/></svg> New search
+          </a>
+        </div>
+      {% endif %}
+
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-send"/></svg> Sender settings
+        </h2>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label class="label" for="sender_name">
+            Sender name <span class="req">required</span>
+          </label>
+          <input type="text" class="input" id="sender_name" value="{{ sender_name }}"
+                 autocomplete="name" required>
+        </div>
+        <div class="field">
+          <label class="label" for="sender_email">
+            Sender email <span class="req">required</span>
+          </label>
+          <span class="input-wrap">
+            <svg class="icon input-icon"><use href="#i-mail"/></svg>
+            <input type="email" class="input" id="sender_email" value="{{ sender_email }}"
+                   autocomplete="email" required>
+          </span>
+          <p class="hint">Must be the same address you log in to SMTP with.</p>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label class="label" for="sender_company">
+            <svg class="icon"><use href="#i-building"/></svg> Company name
+          </label>
+          <input type="text" class="input" id="sender_company" value="{{ sender_company }}"
+                 placeholder="e.g. Northline Studio">
+        </div>
+        <div class="field">
+          <label class="label" for="provider">
+            Email provider <span class="req">required</span>
+          </label>
+          <select class="select" id="provider">
+            {% for p in providers %}
+              <option value="{{ p.key }}"{% if p.key == chosen_provider %} selected{% endif %}>
+                {{ p.label }}
+              </option>
+            {% endfor %}
+          </select>
+          <p class="hint" id="provider-note"></p>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="service_pitch">
+          <svg class="icon"><use href="#i-sparkles"/></svg>
+          What do you offer? <span class="req">required</span>
+        </label>
+        <textarea class="textarea" id="service_pitch" rows="7">{{ default_offer }}</textarea>
+        <p class="hint">
+          Each email connects a verified website finding to this offer. Be
+          concrete — the AI will not invent claims you have not made here.
+        </p>
+      </div>
+    </section>
+
+    <div class="card" style="margin-top:var(--sp-5)">
+      <div class="toolbar">
+        {% if ai_provider and not ai_provider.configured %}
+          <p class="banner banner-err" style="flex:1;min-width:260px">
+            <svg class="icon"><use href="#i-x-circle"/></svg>
+            <span>
+              <strong>{{ ai_provider.label }} is not configured.</strong>
+              Please add {{ ai_provider.label }} credentials in
+              <a href="{% url 'outreach:settings' %}">Settings</a> before
+              starting — no emails can be written without it.
+            </span>
+          </p>
+        {% endif %}
+        <p class="banner banner-info" id="setup-status" style="flex:1;min-width:260px">
+          <svg class="icon"><use href="#i-info"/></svg>
+          <span>Leads run one at a time — analyse, find issues, write the email,
+          save — and you can watch each one as it happens. Expect roughly 15–30
+          seconds per lead.{% if ai_provider and ai_provider.configured %}
+          Written by <strong>{{ ai_provider.label }}</strong>
+          (<span class="mono">{{ ai_model|default:ai_provider.default_model }}</span>),
+          configured via {{ ai_provider.source_label|lower }}.{% endif %}</span>
+        </p>
+        <button type="submit" class="btn btn-primary btn-lg" id="setup-submit"
+                {% if not eligible %}disabled{% endif %}>
+          <svg class="icon"><use href="#i-scan"/></svg>
+          <span class="btn-label">Analyse sites &amp; draft emails</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <p class="hint" style="display:flex;gap:var(--sp-2);align-items:flex-start">
+    <svg class="icon icon-sm" style="margin-top:2px"><use href="#i-shield"/></svg>
+    <span>
+      Only publicly accessible pages are read, <code>robots.txt</code> is obeyed,
+      and any site behind a login, paywall or bot check is skipped rather than
+      worked around.
+    </span>
+  </p>
+
+</main>
+
+<script id="provider-notes" type="application/json">
+  {
+    {% for p in providers %}"{{ p.key }}": "{{ p.note|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}
+  }
+</script>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'outreach/js/setup.js' %}"
+          data-run-url="{% url 'outreach:run' campaign.id %}"></script>
+{% endblock %}

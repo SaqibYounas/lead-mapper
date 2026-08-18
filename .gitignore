@@ -1,0 +1,156 @@
+# Lead Mapper.
+#
+# Three kinds of thing are excluded here: secrets, local state, and generated
+# output. The first kind is the one worth being careful about — this application
+# holds an SMTP password, AI provider keys and a database of who has been
+# contacted, and any of those in a commit is public the moment the repository is.
+#
+# `.env.example` is deliberately kept. It is the template, contains only
+# placeholders, and is how somebody else sets the project up.
+
+
+# --------------------------------------------------------------------------- #
+# Secrets. Never commit these.
+# --------------------------------------------------------------------------- #
+
+# The real environment file, and any variant of it (.env.production, .env.local).
+# The negation must come after the patterns that would otherwise catch it.
+.env
+.env.*
+!.env.example
+
+# SSH and TLS private keys. `DEPLOY.md` has you download a `leadmapper.pem` from
+# AWS to reach the instance; a committed one hands over the server.
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+
+# AWS and cloud credentials, if any ever end up beside the project.
+.aws/
+credentials
+*credentials.json
+service-account*.json
+
+
+# --------------------------------------------------------------------------- #
+# Local state: the database, and what the application writes
+# --------------------------------------------------------------------------- #
+
+# The database. It holds every campaign, every email sent, the reply history and
+# the do-not-contact list -- the record of real people who were contacted.
+outreach.sqlite3
+# WAL journal mode (which the deployment enables) keeps two sidecar files beside
+# it. They are as sensitive as the database, and useless without it.
+outreach.sqlite3-wal
+outreach.sqlite3-shm
+# Django's default name, in case a stray `manage.py` run ever creates one.
+db.sqlite3
+db.sqlite3-*
+*.sqlite3.bak
+
+# Backups, wherever they are taken. `DEPLOY.md` writes them here.
+backups/
+*.sqlite3.backup
+
+# Generated CSV and Excel exports, written to DJANGO_DATA_DIR/exports.
+exports/
+
+# `collectstatic` output. Built from the source in each app's static/ directory,
+# so committing it means reviewing the same CSS twice.
+staticfiles/
+
+
+# --------------------------------------------------------------------------- #
+# Python
+# --------------------------------------------------------------------------- #
+
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments.
+.venv/
+venv/
+env/
+ENV/
+
+# Packaging and build output.
+build/
+dist/
+*.egg
+*.egg-info/
+.eggs/
+
+# Test and lint caches.
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.tox/
+.nox/
+
+# Coverage, if it is ever added.
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+
+# --------------------------------------------------------------------------- #
+# Docker
+# --------------------------------------------------------------------------- #
+
+# The local development override: it mounts the host's code and switches to
+# `runserver`. The `.example` is committed; the live one is yours to edit.
+docker-compose.override.yml
+
+
+# --------------------------------------------------------------------------- #
+# Editors and operating systems
+# --------------------------------------------------------------------------- #
+
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.sublime-project
+*.sublime-workspace
+
+.DS_Store
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# Claude Code keeps shared project configuration in .claude/ -- agents, skills and
+# CLAUDE.md are worth committing. Only the per-developer settings are not.
+.claude/settings.local.json
+
+
+# --------------------------------------------------------------------------- #
+# Logs and scratch
+# --------------------------------------------------------------------------- #
+
+*.log
+logs/
+tmp/
+scratch/
+*.orig
+*.rej
+
+
+# --------------------------------------------------------------------------- #
+# Deliberately NOT ignored, so nobody adds them by reflex:
+#
+#   .env.example      the template, placeholders only
+#   requirements.txt  the dependency list
+#   ruff.toml         the lint rules, which the whole project is held to
+#   docs/workflow.png the diagram the README embeds
+#   docker/           the entrypoint and the Caddyfile -- part of the deployment
+#   */migrations/     migrations are code, and a database that has run one cannot
+#                     be brought up to date without it
+# --------------------------------------------------------------------------- #

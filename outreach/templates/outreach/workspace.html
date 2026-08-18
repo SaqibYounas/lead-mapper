@@ -1,0 +1,366 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}Review &amp; send · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  {% comment %}
+    Steps 2-4 of the old strip (crawl / find issues / generate) are now one
+    step: every lead goes through all three in turn, so a strip that walked
+    forward once would have to walk backwards for each new lead. Which lead and
+    which of its steps is in flight is shown in the run panel below instead.
+  {% endcomment %}
+  <ol class="steps" id="steps">
+    <li class="is-done" data-step="select"><span class="step-n">1</span> Select leads</li>
+    <li data-step="working"><span class="step-n">2</span> Analyse &amp; write, lead by lead</li>
+    <li data-step="review"><span class="step-n">3</span> Review</li>
+    <li data-step="sending"><span class="step-n">4</span> Send</li>
+  </ol>
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-sparkles"/></svg>
+        Review &amp; send
+      </h1>
+      <p class="page-sub">{{ campaign.label }}</p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-ghost" href="{% url 'outreach:report' campaign.id %}">
+        <svg class="icon"><use href="#i-chart"/></svg> Report
+      </a>
+      <a class="btn btn-ghost" href="{% url 'leads:index' %}">
+        <svg class="icon"><use href="#i-search"/></svg> New search
+      </a>
+    </div>
+  </header>
+
+  <!-- Live phase + KPI row -->
+  <section class="card phase-card">
+    <div class="phase-top">
+      <div class="phase-main">
+        <h2 class="phase-name">
+          <span id="phase-label">{{ campaign.get_phase_display }}</span>
+          <span class="spinner spinner-dark is-hidden" id="phase-spinner" aria-hidden="true"></span>
+        </h2>
+        <p class="phase-detail" id="phase-detail">Loading&hellip;</p>
+      </div>
+    </div>
+
+    <!-- Sequential run: one lead at a time, crawl -> issues -> email -> saved -->
+    <div class="run is-hidden" id="run">
+      <div class="run-head">
+        <div class="run-id">
+          <p class="run-count">
+            Lead <b id="run-position">0</b> <span class="run-of">of</span>
+            <b id="run-total">0</b>
+          </p>
+          <p class="run-current" id="run-current"></p>
+        </div>
+        <div class="run-head-end">
+          <span class="run-pct" id="run-pct">0%</span>
+          {% comment %}
+            One Cancel button for the whole job, next to the progress it stops.
+            Disabled the moment it is pressed and while a cancellation is being
+            applied, so a second press cannot arrive -- and the endpoint is
+            idempotent regardless, because a disabled button is a courtesy and
+            not a guarantee.
+          {% endcomment %}
+          <button type="button" class="btn btn-outline btn-sm btn-danger-ghost is-hidden"
+                  id="run-cancel">
+            <svg class="icon icon-sm"><use href="#i-x-circle"/></svg>
+            <span class="btn-label">Cancel</span>
+            <span class="spinner" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="progress" id="run-bar" role="progressbar"
+           aria-label="Leads processed" aria-valuemin="0" aria-valuemax="100"
+           aria-valuenow="0">
+        <div class="progress-seg" id="run-seg"></div>
+      </div>
+
+      <ul class="run-steps" id="run-steps"></ul>
+      <p class="run-next" id="run-next"></p>
+
+      <details class="run-queue" id="run-queue" open>
+        <summary id="run-queue-label">Lead queue</summary>
+        <ol class="run-leads" id="run-leads"></ol>
+      </details>
+    </div>
+
+    <div class="stats" id="counters" style="margin-top:var(--sp-4)"></div>
+
+    <div class="progress" id="progress" style="margin-top:var(--sp-4)"
+         role="progressbar" aria-label="Send progress"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="progress-seg progress-seg-ok" id="seg-sent"></div>
+      <div class="progress-seg progress-seg-err" id="seg-failed"></div>
+    </div>
+    <div class="progress-legend" id="progress-legend"></div>
+
+    <p class="banner banner-err is-hidden" id="phase-error" style="margin-top:var(--sp-4)"></p>
+
+    {% comment %}
+      Why the run is not moving. Three states share this one banner because they
+      are the same question from the user's side -- what happened, and what
+      happens next:
+
+        * paused by an AI rate limit, with the countdown to the retry;
+        * paused because the provider's allowance is spent, which no countdown
+          fixes -- so it offers Settings instead;
+        * cancelled, with how many leads were left and a way to pick them up.
+    {% endcomment %}
+    <div class="banner control-banner is-hidden" id="run-control"
+         style="margin-top:var(--sp-4)" role="status" aria-live="polite">
+      <svg class="icon" id="run-control-icon"><use href="#i-clock"/></svg>
+      <span>
+        <b id="run-control-title"></b>
+        <span id="run-control-text"></span>
+      </span>
+      <span class="spacer"></span>
+      <a class="btn btn-ghost btn-sm is-hidden" id="run-control-settings"
+         href="{% url 'outreach:settings' %}">
+        <svg class="icon icon-sm"><use href="#i-key"/></svg> AI credentials
+      </a>
+      <button type="button" class="btn btn-primary btn-sm is-hidden"
+              id="run-control-resume">
+        <svg class="icon icon-sm"><use href="#i-refresh"/></svg>
+        <span class="btn-label">Resume now</span>
+        <span class="spinner" aria-hidden="true"></span>
+      </button>
+    </div>
+
+    {% comment %}
+      Shown when the phase says work is happening but no job is running -- the
+      server was restarted mid-campaign. Without this the page waits forever
+      for progress that will never arrive.
+    {% endcomment %}
+    <div class="banner banner-warn stall is-hidden" id="stall"
+         style="margin-top:var(--sp-4)">
+      <svg class="icon"><use href="#i-alert"/></svg>
+      <span id="stall-text"></span>
+      <button type="button" class="btn btn-primary btn-sm" id="stall-btn">
+        <svg class="icon icon-sm"><use href="#i-refresh"/></svg>
+        <span class="btn-label">Resume</span>
+        <span class="spinner" aria-hidden="true"></span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Send panel -->
+  <section class="card is-hidden" id="send-card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-send"/></svg> Send approved emails
+      </h2>
+    </div>
+
+    <div class="send-grid">
+      <div class="send-meta">
+        <div class="send-meta-row">
+          <svg class="icon"><use href="#i-mail"/></svg>
+          <span>From <b>{{ campaign.sender_email }}</b></span>
+        </div>
+        <div class="send-meta-row">
+          <svg class="icon"><use href="#i-globe"/></svg>
+          <span>via <b>{{ provider.label|default:"SMTP" }}</b></span>
+        </div>
+        <div class="send-meta-row">
+          <svg class="icon"><use href="#i-clock"/></svg>
+          <span>One message every <b>{{ provider.delay|default:"3" }}s</b>,
+            up to <b>{{ provider.daily_cap|default:"200" }}/day</b> for this account</span>
+        </div>
+        {% if provider.note %}
+          <p class="hint">{{ provider.note }}</p>
+        {% endif %}
+      </div>
+
+      <div class="send-form">
+        <div class="field" style="margin:0">
+          <label class="label" for="smtp-password">
+            <svg class="icon"><use href="#i-key"/></svg>
+            Password
+            {% if has_smtp_password_env %}
+              <span class="req" style="background:var(--ok-50);color:var(--ok-700)">from .env</span>
+            {% else %}
+              <span class="req">required</span>
+            {% endif %}
+          </label>
+          <input type="password" class="input" id="smtp-password"
+                 autocomplete="current-password"
+                 placeholder="{% if has_smtp_password_env %}Using OUTREACH_SMTP_PASSWORD{% else %}App password{% endif %}">
+          <p class="hint">Used for this run only — never written to disk.</p>
+        </div>
+        <button type="button" class="btn btn-success btn-lg" id="send-btn">
+          <svg class="icon"><use href="#i-send"/></svg>
+          <span class="btn-label">Send approved emails</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+
+    <p class="banner is-hidden" id="send-status" style="margin-top:var(--sp-4)"></p>
+  </section>
+
+  <!-- Filters -->
+  <div class="toolbar">
+    <div class="filters" id="filters" role="group" aria-label="Filter drafts">
+      <button type="button" class="chip is-active" data-filter="all">All</button>
+      <button type="button" class="chip" data-filter="generated">Needs review</button>
+      <button type="button" class="chip" data-filter="approved">Approved</button>
+      <button type="button" class="chip" data-filter="rejected">Rejected</button>
+      <button type="button" class="chip" data-filter="sent">Sent</button>
+      <button type="button" class="chip" data-filter="failed">Failed</button>
+    </div>
+    <button type="button" class="btn btn-outline" id="approve-all-btn">
+      <svg class="icon"><use href="#i-check"/></svg> Approve all drafted
+    </button>
+  </div>
+
+  <div class="drafts" id="drafts"></div>
+
+  <section class="card is-hidden" id="skipped-card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-x-circle"/></svg> Not in this campaign
+        <span class="badge" id="skipped-count">0</span>
+      </h2>
+    </div>
+    <ul class="skipped" id="skipped-list"></ul>
+  </section>
+
+</main>
+
+<!-- One draft card -->
+<template id="draft-template">
+  <article class="card draft" data-status="">
+    <header class="draft-head">
+      <div class="draft-id">
+        <h3 class="draft-name"></h3>
+        <dl class="draft-meta">
+          <div>
+            <dt>Email</dt>
+            <svg class="icon"><use href="#i-mail"/></svg>
+            <dd class="d-email mono"></dd>
+          </div>
+          <div>
+            <dt>Website</dt>
+            <svg class="icon"><use href="#i-globe"/></svg>
+            <dd class="d-website mono"></dd>
+          </div>
+          <div>
+            <dt>Category</dt>
+            <svg class="icon"><use href="#i-tag"/></svg>
+            <dd class="d-category"></dd>
+          </div>
+        </dl>
+      </div>
+      <div class="draft-flags">
+        <span class="pill d-status"></span>
+        <span class="pill pill-warn d-contacted is-hidden"></span>
+        <span class="pill pill-brand d-forced is-hidden">
+          <svg class="icon icon-sm"><use href="#i-check"/></svg> Re-contact approved
+        </span>
+      </div>
+    </header>
+
+    <div class="draft-section">
+      <p class="crawl d-analysis">
+        <svg class="icon"><use href="#i-scan"/></svg><span></span>
+      </p>
+      <p class="summary-line d-summary is-hidden"></p>
+      <p class="banner banner-warn d-noweb is-hidden">
+        <svg class="icon"><use href="#i-alert"/></svg>
+        <span>
+          <b>Website analysis failed.</b>
+          <span class="d-noweb-reason"></span>
+          The email below was written without any claim about the website.
+        </span>
+      </p>
+      <p class="draft-error d-error is-hidden">
+        <svg class="icon"><use href="#i-alert"/></svg><span></span>
+      </p>
+    </div>
+
+    <div class="draft-section findings-block is-hidden">
+      <h4 class="section-label">
+        <svg class="icon" style="color:var(--ok-500)"><use href="#i-check-circle"/></svg>
+        Website analysis complete —
+        <span class="badge d-findings-count">0</span> issue(s) found
+      </h4>
+      <ol class="findings d-findings"></ol>
+      <p class="pages-line d-pages"></p>
+    </div>
+
+    <div class="draft-section email-block">
+      <h4 class="section-label">
+        <svg class="icon"><use href="#i-sparkles"/></svg> AI generated email
+      </h4>
+      <p class="observation d-observation">
+        <svg class="icon"><use href="#i-check-circle"/></svg><span></span>
+      </p>
+      <div class="email-shell">
+        <div class="email-row">
+          <div class="email-row-label">Subject</div>
+          <input type="text" class="d-subject" readonly aria-label="Email subject">
+        </div>
+        <div class="email-row">
+          <div class="email-row-label">Body</div>
+          <textarea class="d-body" rows="12" readonly aria-label="Email body"></textarea>
+        </div>
+        {% comment %}
+          Added by the sender to every message, so it is shown here rather than
+          left as a surprise in the recipient's inbox. Editing it into the body
+          keeps it where you put it instead of duplicating it.
+        {% endcomment %}
+        <div class="email-row email-row-auto" style="border-bottom:0">
+          <div class="email-row-label">Added</div>
+          <p class="email-auto">{{ reply_line }}</p>
+        </div>
+      </div>
+    </div>
+
+    <footer class="draft-actions">
+      <button type="button" class="btn btn-ghost btn-sm act-edit">
+        <svg class="icon"><use href="#i-edit"/></svg> Edit
+      </button>
+      <button type="button" class="btn btn-primary btn-sm act-save is-hidden">
+        <svg class="icon"><use href="#i-check"/></svg> Save
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm act-cancel is-hidden">Cancel</button>
+      <button type="button" class="btn btn-ghost btn-sm act-regen">
+        <svg class="icon"><use href="#i-refresh"/></svg> Regenerate
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm act-rereview"
+              title="Re-run the website review, then rewrite the email">
+        <svg class="icon"><use href="#i-scan"/></svg> Re-review
+      </button>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost act-suppress"
+              title="Never contact this address again">
+        <svg class="icon"><use href="#i-shield"/></svg> Do not contact
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost act-reject">
+        <svg class="icon"><use href="#i-x"/></svg> Reject
+      </button>
+      <button type="button" class="btn btn-success btn-sm act-approve">
+        <svg class="icon"><use href="#i-check"/></svg> Approve
+      </button>
+    </footer>
+  </article>
+</template>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'outreach/js/workspace.js' %}"
+          data-state-url="{% url 'outreach:state' campaign.id %}"
+          data-approve-all-url="{% url 'outreach:approve_all' campaign.id %}"
+          data-send-url="{% url 'outreach:send' campaign.id %}"
+          data-report-url="{% url 'outreach:report' campaign.id %}"
+          data-resume-url="{% url 'outreach:resume' campaign.id %}"
+          data-cancel-url="{% url 'outreach:cancel' campaign.id %}"></script>
+{% endblock %}

@@ -1,0 +1,14 @@
+Django>=5.0
+requests>=2.31
+beautifulsoup4>=4.12
+geonamescache>=2.0        # offline worldwide country + city data
+openpyxl>=3.1             # sent-lead history export
+cryptography>=42.0        # encrypts AI provider keys saved through Settings
+
+# AI providers. Backends are imported lazily, so you only need the SDK for the
+# provider named in OUTREACH_AI_PROVIDER -- the others can be left uninstalled.
+groq>=1.6                # OUTREACH_AI_PROVIDER=groq    (default: openai/gpt-oss-120b)
+anthropic>=0.60          # OUTREACH_AI_PROVIDER=claude  (default: claude-opus-5)
+google-genai>=2.18       # OUTREACH_AI_PROVIDER=gemini  (default: gemini-3.7-flash)
+openai>=1.60             # openai (default: gpt-4.1-mini) and openrouter
+                         # (default: openai/gpt-4.1-mini) -- one SDK, two providers

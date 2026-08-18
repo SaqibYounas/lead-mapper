@@ -1,0 +1,81 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}Lead Mapper{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%236D5AE8'/><path d='M16 24s-6-4.9-6-9.4a6 6 0 1 1 12 0C22 19.1 16 24 16 24z' fill='none' stroke='white' stroke-width='2'/><circle cx='16' cy='14' r='2.2' fill='white'/></svg>">
+  {% block head_css %}{% endblock %}
+  <link rel="stylesheet" href="{% static 'leads/css/style.css' %}">
+  <link rel="stylesheet" href="{% static 'leads/css/combobox.css' %}">
+  <link rel="stylesheet" href="{% static 'outreach/css/outreach.css' %}">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+
+{% include "shared/icons.html" %}
+
+<header class="topbar">
+  <a class="brand" href="{% url 'leads:index' %}">
+    <span class="brand-mark" aria-hidden="true">
+      <svg class="icon"><use href="#i-pin"/></svg>
+    </span>
+    <span class="brand-text">
+      <span class="brand-name">Lead Mapper</span>
+      <span class="brand-sub">Find · Review · Reach out</span>
+    </span>
+  </a>
+
+  <nav class="topnav" aria-label="Main">
+    <a class="navlink" href="{% url 'dashboard' %}"
+       {% if nav == 'dashboard' %}aria-current="page"{% endif %}>
+      <svg class="icon"><use href="#i-chart"/></svg><span>Dashboard</span>
+    </a>
+    <a class="navlink" href="{% url 'leads:index' %}"
+       {% if nav == 'search' %}aria-current="page"{% endif %}>
+      <svg class="icon"><use href="#i-search"/></svg><span>Lead search</span>
+    </a>
+    <a class="navlink" href="{% url 'outreach:history' %}"
+       {% if nav == 'history' %}aria-current="page"{% endif %}>
+      <svg class="icon"><use href="#i-history"/></svg><span>Campaigns</span>
+    </a>
+    <a class="navlink" href="{% url 'outreach:followups' %}"
+       {% if nav == 'followups' %}aria-current="page"{% endif %}>
+      <svg class="icon"><use href="#i-mail"/></svg><span>Replies</span>
+    </a>
+    <a class="navlink" href="{% url 'outreach:suppressions' %}"
+       {% if nav == 'suppressions' %}aria-current="page"{% endif %}>
+      <svg class="icon"><use href="#i-shield"/></svg><span>Do not contact</span>
+    </a>
+    <a class="navlink" href="{% url 'outreach:settings' %}"
+       {% if nav == 'settings' %}aria-current="page"{% endif %}>
+      <svg class="icon"><use href="#i-settings"/></svg><span>Settings</span>
+    </a>
+  </nav>
+
+  {% if user.is_authenticated %}
+    <div class="account">
+      <span class="account-who" title="{{ user.email }}">
+        <svg class="icon"><use href="#i-user"/></svg>
+        <span class="account-name">{{ user.get_short_name|default:user.get_username }}</span>
+      </span>
+      <form method="post" action="{% url 'logout' %}" class="account-out">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-ghost btn-sm">
+          <svg class="icon icon-sm"><use href="#i-log-out"/></svg>
+          <span>Sign out</span>
+        </button>
+      </form>
+    </div>
+  {% endif %}
+</header>
+
+{% block content %}{% endblock %}
+
+<div class="toasts" role="region" aria-label="Notifications"></div>
+
+<script src="{% static 'leads/js/ui.js' %}"></script>
+<script src="{% static 'leads/js/combobox.js' %}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

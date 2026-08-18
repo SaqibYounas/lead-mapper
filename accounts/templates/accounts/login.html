@@ -1,0 +1,49 @@
+{% extends "accounts/auth_base.html" %}
+
+{% block title %}Sign in · Lead Mapper{% endblock %}
+
+{% block card %}
+  <h1 class="auth-title">Sign in</h1>
+  <p class="auth-sub">Your leads, campaigns and sending history.</p>
+
+  {% if request.GET.created %}
+    <p class="banner banner-ok">
+      <svg class="icon"><use href="#i-check-circle"/></svg>
+      <span>Account created. Sign in to continue.</span>
+    </p>
+  {% endif %}
+
+  {% comment %}
+    The form-level error. A live region so a failed submit is announced, and
+    always present so the announcement is not missed on first render.
+  {% endcomment %}
+  <p class="banner banner-err {% if not error %}is-hidden{% endif %}" id="form-error"
+     role="alert" aria-live="assertive">
+    <svg class="icon"><use href="#i-x-circle"/></svg>
+    <span>{{ error }}</span>
+  </p>
+
+  <form method="post" action="" class="auth-form" novalidate id="auth-form"
+        data-form="login">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+
+    {% include "accounts/_field.html" with field=form.email label="Email" %}
+    {% include "accounts/_field.html" with field=form.password label="Password" reveal=1 %}
+
+    <p class="auth-caps" id="caps-warning" aria-live="polite">
+      <svg class="icon"><use href="#i-alert"/></svg>
+      <span>Caps Lock is on.</span>
+    </p>
+
+    <button type="submit" class="btn btn-primary btn-lg auth-submit">
+      <svg class="icon"><use href="#i-arrow-right"/></svg>
+      <span class="btn-label">Sign in</span>
+      <span class="spinner" aria-hidden="true"></span>
+    </button>
+  </form>
+{% endblock %}
+
+{% block foot %}
+  No account yet? <a href="{% url 'signup' %}">Create one</a>.
+{% endblock %}

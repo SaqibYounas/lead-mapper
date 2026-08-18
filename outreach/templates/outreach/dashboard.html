@@ -1,0 +1,259 @@
+{% extends "shared/base.html" %}
+
+{% block title %}Dashboard · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-chart"/></svg>
+        Sales intelligence
+      </h1>
+      <p class="page-sub">
+        Every lead this account has collected, classified and scored from what was
+        actually measured. Signed in as
+        <strong>{{ user.email|default:user.get_username }}</strong>.
+      </p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-ghost" href="{% url 'outreach:leads' %}">
+        <svg class="icon"><use href="#i-list"/></svg> All leads
+      </a>
+      <a class="btn btn-primary" href="{% url 'leads:index' %}">
+        <svg class="icon"><use href="#i-search"/></svg> Find leads
+      </a>
+    </div>
+  </header>
+
+  {% if ai_provider and not ai_provider.configured %}
+    <p class="banner banner-warn">
+      <svg class="icon"><use href="#i-alert"/></svg>
+      <span>
+        <strong>{{ ai_provider.label }} is not configured.</strong>
+        Websites can still be audited and scored — that part is measured, not
+        generated — but no emails can be written until a key is added in
+        <a href="{% url 'outreach:settings' %}">Settings</a>.
+      </span>
+    </p>
+  {% endif %}
+
+  {% if not summary.total %}
+    <section class="card">
+      <div class="empty">
+        <span class="empty-art" aria-hidden="true">
+          <svg class="icon"><use href="#i-search"/></svg>
+        </span>
+        <h3>No leads yet</h3>
+        <p>
+          Search for businesses by country, city and category. Each one is then
+          classified, audited and scored, and the best prospects rise to the top
+          of this page.
+        </p>
+        <a class="btn btn-primary" href="{% url 'leads:index' %}">
+          <svg class="icon"><use href="#i-search"/></svg> Start a lead search
+        </a>
+      </div>
+    </section>
+  {% else %}
+
+  {% comment %}
+    The twelve headline figures. Grouped rather than listed flat: "how many leads
+    and what are their websites like" is a different question from "how is the
+    outreach going", and reading them as one row of twelve invites neither.
+  {% endcomment %}
+  <h2 class="section-head">
+    <svg class="icon"><use href="#i-globe"/></svg> Leads and websites
+  </h2>
+  <div class="stats">
+    <div class="stat stat-brand">
+      <div class="stat-k"><svg class="icon"><use href="#i-list"/></svg> Total leads</div>
+      <div class="stat-n">{{ summary.total }}</div>
+    </div>
+    <a class="stat stat-link" href="{% url 'outreach:leads' %}?website=found">
+      <div class="stat-k"><svg class="icon"><use href="#i-globe"/></svg> Websites found</div>
+      <div class="stat-n">{{ summary.website_found }}</div>
+    </a>
+    <a class="stat stat-link stat-accent" href="{% url 'outreach:leads' %}?website=none">
+      <div class="stat-k"><svg class="icon"><use href="#i-plus-circle"/></svg> No website</div>
+      <div class="stat-n">{{ summary.no_website }}</div>
+      <div class="stat-note">opportunity, not a dead end</div>
+    </a>
+    <a class="stat stat-link" href="{% url 'outreach:leads' %}?website=unverified">
+      <div class="stat-k"><svg class="icon"><use href="#i-alert"/></svg> Unverified</div>
+      <div class="stat-n">{{ summary.unverified }}</div>
+      <div class="stat-note">unknown, not absent</div>
+    </a>
+    <a class="stat stat-link stat-err" href="{% url 'outreach:leads' %}?priority=hot">
+      <div class="stat-k"><svg class="icon"><use href="#i-flame"/></svg> Hot</div>
+      <div class="stat-n">{{ summary.hot }}</div>
+      <div class="stat-note">{{ summary.thresholds.hot }}+ opportunity</div>
+    </a>
+    <a class="stat stat-link stat-warn" href="{% url 'outreach:leads' %}?priority=warm">
+      <div class="stat-k"><svg class="icon"><use href="#i-star"/></svg> Warm</div>
+      <div class="stat-n">{{ summary.warm }}</div>
+      <div class="stat-note">{{ summary.thresholds.warm }}–{{ summary.thresholds.hot }}</div>
+    </a>
+  </div>
+
+  <h2 class="section-head">
+    <svg class="icon"><use href="#i-send"/></svg> Outreach
+  </h2>
+  <div class="stats">
+    <a class="stat stat-link" href="{% url 'outreach:leads' %}?outreach=email_ready">
+      <div class="stat-k"><svg class="icon"><use href="#i-mail"/></svg> Emails ready</div>
+      <div class="stat-n">{{ summary.emails_ready }}</div>
+    </a>
+    <a class="stat stat-link" href="{% url 'outreach:leads' %}?outreach=sent">
+      <div class="stat-k"><svg class="icon"><use href="#i-send"/></svg> Sent</div>
+      <div class="stat-n">{{ summary.emails_sent }}</div>
+    </a>
+    <a class="stat stat-link stat-ok" href="{% url 'outreach:leads' %}?outreach=replied">
+      <div class="stat-k"><svg class="icon"><use href="#i-mail"/></svg> Replies</div>
+      <div class="stat-n">{{ summary.replies }}</div>
+    </a>
+    <a class="stat stat-link stat-ok" href="{% url 'outreach:leads' %}?outreach=positive">
+      <div class="stat-k"><svg class="icon"><use href="#i-check-circle"/></svg> Positive</div>
+      <div class="stat-n">{{ summary.positive }}</div>
+    </a>
+    <a class="stat stat-link" href="{% url 'outreach:leads' %}?outreach=all&amp;sort=outreach">
+      <div class="stat-k"><svg class="icon"><use href="#i-calendar"/></svg> Meetings</div>
+      <div class="stat-n">{{ summary.meetings }}</div>
+    </a>
+    <a class="stat stat-link stat-ok" href="{% url 'outreach:leads' %}?outreach=converted">
+      <div class="stat-k"><svg class="icon"><use href="#i-award"/></svg> Converted</div>
+      <div class="stat-n">{{ summary.converted }}</div>
+    </a>
+  </div>
+
+  {% if summary.bounced or summary.unsubscribed or summary.do_not_contact %}
+    <p class="hint" style="margin-top:var(--sp-3)">
+      Also: {{ summary.bounced }} bounced ·
+      {{ summary.unsubscribed }} unsubscribed ·
+      {{ summary.do_not_contact }} on the do-not-contact list.
+    </p>
+  {% endif %}
+
+  <!-- Smart queues -->
+  <h2 class="section-head">
+    <svg class="icon"><use href="#i-filter"/></svg> Work queues
+  </h2>
+  <div class="queue-grid">
+    {% for queue in queues %}
+      <a class="queue" href="{% url 'outreach:leads' %}?{{ queue.query }}"
+         data-queue="{{ queue.key }}">
+        <span class="queue-icon" aria-hidden="true">{{ queue.icon }}</span>
+        <span class="queue-main">
+          <span class="queue-label">{{ queue.label }}</span>
+          <span class="queue-blurb">{{ queue.blurb }}</span>
+        </span>
+        <span class="queue-count">{{ queue.count }}</span>
+      </a>
+    {% endfor %}
+  </div>
+
+  <!-- Best prospects -->
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-flame"/></svg> Best prospects
+      </h2>
+      <div class="card-head-end">
+        <a class="btn btn-ghost btn-sm" href="{% url 'outreach:leads' %}">
+          Full table <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+        </a>
+      </div>
+    </div>
+
+    {% if top %}
+      <div class="table-wrap"><div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Business</th><th>Website</th><th class="num">Score</th>
+              <th>Priority</th><th>Main issue</th><th>Recommended</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for lead in top %}
+              <tr>
+                <td>
+                  <span class="cell-title">{{ lead.business_name }}</span>
+                  <span class="cell-sub">
+                    {{ lead.category|default:"—" }}
+                    {% if lead.city %} · {{ lead.city }}{% endif %}
+                  </span>
+                </td>
+                <td>
+                  <span class="pill pill-class pill-{{ lead.classification }}">
+                    {{ lead.classification_label }}
+                  </span>
+                </td>
+                <td class="num">
+                  <span class="score score-{{ lead.priority }}">{{ lead.score_overall }}</span>
+                </td>
+                <td>
+                  <span class="pill pill-prio pill-{{ lead.priority }}">
+                    {{ lead.priority_label }}
+                  </span>
+                </td>
+                <td class="small">{{ lead.main_issue|default:"—"|truncatechars:44 }}</td>
+                <td class="small">{{ lead.recommended_service|default:"—" }}</td>
+                <td style="white-space:nowrap">
+                  <a class="btn btn-ghost btn-sm"
+                     href="{% url 'outreach:lead_detail' lead.pk %}">
+                    Open <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+                  </a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div></div>
+    {% else %}
+      <div class="empty">
+        <h3>Nothing scored yet</h3>
+        <p>Leads are classified and scored as each campaign works through them.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  {% if campaigns %}
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-history"/></svg> Recent campaigns
+        </h2>
+        <div class="card-head-end">
+          <a class="btn btn-ghost btn-sm" href="{% url 'outreach:history' %}">
+            All campaigns <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+          </a>
+        </div>
+      </div>
+      <ul class="skipped">
+        {% for campaign in campaigns %}
+          <li class="skipped-row">
+            {% if campaign.phase == 'done' %}
+              <svg class="icon icon-sm" style="color:var(--ok-500)"><use href="#i-check-circle"/></svg>
+            {% else %}
+              <svg class="icon icon-sm"><use href="#i-clock"/></svg>
+            {% endif %}
+            <div class="skipped-main">
+              <b>{{ campaign.label }}</b>
+              <span class="skipped-why">
+                {{ campaign.get_phase_display }} ·
+                started {{ campaign.created_at|date:"j M Y" }}
+              </span>
+            </div>
+            <a class="btn btn-ghost btn-sm"
+               href="{% url 'outreach:report' campaign.id %}">Report</a>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% endif %}{# summary.total #}
+</main>
+{% endblock %}

@@ -1,0 +1,45 @@
+# Keep the build context small, and keep secrets and local state out of the image.
+#
+# .env is the important line. It is excluded from the image on purpose: the
+# container reads it at runtime through compose's `env_file`, so baking it in would
+# put the SMTP password and the API keys into every layer and every registry that
+# ever holds this image.
+.env
+.env.*
+!.env.example
+
+# Local state. The container keeps its own in the `data` volume, and a stale copy
+# of the developer's database would be worse than no database at all.
+outreach.sqlite3
+outreach.sqlite3-wal
+outreach.sqlite3-shm
+exports/
+
+# Built inside the image by `collectstatic`.
+staticfiles/
+
+# Local development. The override switches to runserver and mounts the host's
+# code -- neither belongs in an image.
+docker-compose.override.yml
+
+# Local environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Tooling and editors
+.git/
+.gitignore
+.vscode/
+.idea/
+.claude/
+*.log
+
+# Documentation is not needed at runtime. Cheap to exclude, and it means an edit
+# to the README does not invalidate the dependency layer.
+README.md
+DEPLOY.md
+docs/
+*.png

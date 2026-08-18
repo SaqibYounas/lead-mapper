@@ -1,0 +1,48 @@
+{% comment %}
+  One form field: label, input, state icon, and its error slot.
+
+  Included by both auth forms so the markup that the validation JavaScript hooks
+  into exists in exactly one place. The wiring that matters for a screen reader:
+
+    * `aria-describedby` points at the error paragraph, so the message is read
+      out as part of the field rather than as loose text somewhere on the page;
+    * `aria-invalid` is set by the JavaScript when a field is judged, and by the
+      server on a failed submit, so the state is not carried by colour alone;
+    * `aria-live="polite"` on the error slot means a message that appears while
+      typing is announced without interrupting.
+
+  Parameters: field, label, reveal (bool), hint (bool).
+{% endcomment %}
+<div class="field" data-field="{{ field.name }}">
+  <label class="label" for="{{ field.id_for_label }}">
+    {{ label }}
+    {% if field.field.required %}<span class="req">required</span>{% endif %}
+  </label>
+
+  <div class="auth-input{% if reveal %} has-reveal{% endif %}">
+    {{ field }}
+
+    <span class="auth-state" aria-hidden="true">
+      <svg class="icon icon-yes"><use href="#i-check-circle"/></svg>
+      <svg class="icon icon-no"><use href="#i-x-circle"/></svg>
+    </span>
+
+    {% if reveal %}
+      <button type="button" class="auth-reveal" data-target="{{ field.id_for_label }}"
+              aria-label="Show password" aria-pressed="false">
+        <svg class="icon"><use href="#i-eye"/></svg>
+      </button>
+    {% endif %}
+  </div>
+
+  {% if hint and field.help_text %}
+    <p class="hint" id="{{ field.id_for_label }}-hint">{{ field.help_text }}</p>
+  {% endif %}
+
+  {% comment %}
+    Always rendered, even when empty: the JavaScript writes into it, and a
+    live region has to exist before the message arrives to be announced.
+  {% endcomment %}
+  <p class="field-error" id="{{ field.id_for_label }}-error"
+     role="alert" aria-live="polite">{% for message in field.errors %}{{ message }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+</div>

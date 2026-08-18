@@ -1,0 +1,48 @@
+# Reverse proxy for Lead Mapper.
+#
+# SITE_ADDRESS is a domain name (example.com) in production, in which case Caddy
+# obtains and renews a certificate by itself -- no certbot, no cron. Set it to :80
+# to serve plain HTTP, which is what to do before DNS points at the instance.
+
+{
+	email {$ACME_EMAIL}
+	# Uncomment to rehearse against Let's Encrypt's staging CA, whose rate limits
+	# are generous. Certificates it issues are not trusted by browsers.
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# Static files come from the volume the image populated at build time, so
+	# Django is never asked for a single stylesheet.
+	handle_path /static/* {
+		root * /srv/static
+		file_server
+		header Cache-Control "public, max-age=2592000"
+	}
+
+	reverse_proxy web:8000 {
+		# Django reads this to know the request arrived over HTTPS. It pairs with
+		# DJANGO_TRUST_PROXY_TLS=1 in the compose file; without both,
+		# DJANGO_SSL_REDIRECT=1 is an infinite redirect.
+		header_up X-Forwarded-Proto {scheme}
+
+		# Test Connection and Regenerate call the AI provider inside the request.
+		# The default 30 seconds would cut them off mid-thought.
+		transport http {
+			read_timeout 120s
+			write_timeout 120s
+		}
+	}
+
+	# A campaign start posts the whole selected lead list.
+	request_body {
+		max_size 10MB
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,0 +1,171 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}Lead search · Lead Mapper{% endblock %}
+
+{% block head_css %}
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
+
+{% block content %}
+<main class="layout">
+
+  <aside class="sidebar">
+
+    <form id="search-form" class="card card-accent" novalidate>
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-search"/></svg> Search criteria
+        </h2>
+      </div>
+
+      <div class="field">
+        <label class="label" for="country">
+          <svg class="icon"><use href="#i-globe"/></svg> Country
+          <span class="req" style="background:var(--n-100);color:var(--ink-3)">
+            {{ countries|length }} available
+          </span>
+        </label>
+        <input type="text" class="input" id="country"
+               value="{{ initial_country }}"
+               placeholder="Type to search all countries&hellip;">
+        <p class="field-note" id="country-note">
+          <svg class="icon"><use href="#i-info"/></svg>
+          <span>Pick a country to load its cities. Leave blank to search by
+            place name alone.</span>
+        </p>
+      </div>
+
+      <div class="field">
+        <label class="label" for="city">
+          <svg class="icon"><use href="#i-pin"/></svg> City / location
+          <span class="req">required</span>
+        </label>
+        <input type="text" class="input" id="city" value="{{ initial_city }}"
+               placeholder="Select a country first" required
+               {% if not initial_country %}disabled{% endif %}>
+        <p class="field-note" id="city-note">
+          <svg class="icon"><use href="#i-info"/></svg><span></span>
+        </p>
+      </div>
+
+      <div class="field">
+        <label class="label" for="category">
+          <svg class="icon"><use href="#i-tag"/></svg> Business category
+        </label>
+        <select class="select" id="category">
+          {% for category in categories %}
+            <option value="{{ category }}"{% if category == "Restaurants" %} selected{% endif %}>{{ category }}</option>
+          {% endfor %}
+          <option value="__custom__">Other (type your own)&hellip;</option>
+        </select>
+      </div>
+
+      <div class="field is-hidden" id="custom-field">
+        <label class="label" for="custom-category">Custom category</label>
+        <input type="text" class="input" id="custom-category"
+               placeholder="e.g. bicycle repair" autocomplete="off">
+        <p class="hint">Matched against business-type tags and business names.</p>
+      </div>
+
+      <div class="field">
+        <label class="label" for="limit">
+          <svg class="icon"><use href="#i-list"/></svg> Number of leads
+        </label>
+        <input type="number" class="input num" id="limit" value="50" min="1"
+               max="{{ max_leads }}" step="1">
+        <p class="hint">1&ndash;{{ max_leads }}. Results with contact details are listed first.</p>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-lg btn-block" id="submit-btn">
+        <svg class="icon"><use href="#i-search"/></svg>
+        <span class="btn-label">Collect leads</span>
+        <span class="spinner" aria-hidden="true"></span>
+      </button>
+    </form>
+
+    <div class="card is-hidden" id="status-card">
+      <p class="banner" id="status-text"></p>
+      <a class="btn btn-accent btn-block is-hidden" id="download-btn"
+         href="#" download style="margin-top:var(--sp-3)">
+        <svg class="icon"><use href="#i-download"/></svg> Download CSV
+      </a>
+    </div>
+
+    <section class="card results-card is-hidden" id="results-card">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-list"/></svg> Collected leads
+          <span class="badge" id="results-count">0</span>
+        </h2>
+        <div class="card-head-end">
+          <label class="check-label">
+            <input type="checkbox" class="check" id="pick-all"
+                   aria-label="Select all contactable leads">
+            all
+          </label>
+        </div>
+      </div>
+
+      <!-- History breakdown: how many of these can actually be contacted. -->
+      <div class="lead-split is-hidden" id="lead-split"></div>
+
+      <div class="filters filters-sm is-hidden" id="lead-filters"
+           role="group" aria-label="Filter leads">
+        <button type="button" class="chip is-active" data-lf="all">All</button>
+        <button type="button" class="chip" data-lf="new">New</button>
+        <button type="button" class="chip" data-lf="contacted">Contacted</button>
+        <button type="button" class="chip" data-lf="suppressed">Do not contact</button>
+        <button type="button" class="chip" data-lf="invalid">No email</button>
+      </div>
+
+      <ul class="results" id="results-list"></ul>
+
+      <footer class="results-foot">
+        <p class="pick-summary" id="pick-summary"></p>
+        <button type="button" class="btn btn-outline btn-block is-hidden"
+                id="select-new-btn">
+          <svg class="icon"><use href="#i-check"/></svg> Select new leads only
+        </button>
+        <button type="button" class="btn btn-primary btn-block" id="next-btn" disabled>
+          <svg class="icon"><use href="#i-sparkles"/></svg>
+          <span class="btn-label">Next: email campaign</span>
+          <svg class="icon"><use href="#i-arrow-right"/></svg>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      </footer>
+    </section>
+
+  </aside>
+
+  <div class="map-wrap">
+    <div id="map" role="application" aria-label="Map of collected business leads"></div>
+    <div class="map-overlay" id="map-empty">
+      <div class="card">
+        <div class="empty" style="padding:0;gap:var(--sp-2)">
+          <span class="empty-art" aria-hidden="true">
+            <svg class="icon"><use href="#i-pin"/></svg>
+          </span>
+          <h3>No leads collected yet</h3>
+          <p>Fill in the search criteria to plot businesses on the map.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+{% endblock %}
+
+{% block scripts %}
+  {% comment %}
+    json_script escapes the payload safely. A plain variable tag would be
+    HTML-escaped into invalid JSON, and |safe would be an XSS hole.
+  {% endcomment %}
+  {{ countries|json_script:"country-data" }}
+  {{ initial_cities|json_script:"initial-city-data" }}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="{% static 'leads/js/app.js' %}"
+          data-cities-url="{% url 'leads:cities' %}"
+          data-initial-country="{{ initial_country }}"
+          data-initial-category="{{ initial_category }}"></script>
+{% endblock %}

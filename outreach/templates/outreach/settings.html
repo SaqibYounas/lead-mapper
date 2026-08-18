@@ -1,0 +1,599 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}Settings · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-settings"/></svg>
+        Settings
+      </h1>
+      <p class="page-sub">
+        Your AI credentials are managed here — add as many keys per provider
+        as you need, and switch which one is active. Sending, scraping and
+        crawling settings come from the git-ignored <code>.env</code> file and
+        are read-only, which keeps the SMTP password off the network.
+      </p>
+    </div>
+  </header>
+
+  <div class="settings-grid">
+
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-sparkles"/></svg> AI provider
+        </h2>
+        <div class="card-head-end">
+          <span class="pill {% if ai_ready %}pill-ok{% else %}pill-err{% endif %}">
+            <svg class="icon"><use href="#i-{% if ai_ready %}check-circle{% else %}x-circle{% endif %}"/></svg>
+            {% if ai_ready %}Ready{% else %}Not usable{% endif %}
+          </span>
+        </div>
+      </div>
+
+      {% comment %}
+        The provider selector. Choosing one here decides which service is
+        called; the server then resolves that provider's credential on its own.
+        The browser never sends a key with a request.
+      {% endcomment %}
+      <div class="provider-list" id="provider-select" role="radiogroup"
+           aria-label="Active AI provider">
+        {% for p in providers %}
+          <button type="button"
+                  class="provider-row provider-pick {% if p.active %}is-active{% endif %}"
+                  role="radio" aria-checked="{{ p.active|yesno:'true,false' }}"
+                  data-provider="{{ p.name }}"
+                  data-configured="{{ p.configured|yesno:'1,' }}"
+                  data-label="{{ p.label }}"
+                  {% if not p.configured %}data-blocked="1"{% endif %}>
+            <span class="empty-art" style="width:34px;height:34px;border-radius:10px;
+                  {% if not p.active %}background:var(--n-100);color:var(--ink-4){% endif %}">
+              <svg class="icon icon-sm"><use href="#i-sparkles"/></svg>
+            </span>
+            <div class="provider-row-main">
+              <div class="provider-row-name">
+                {{ p.label }}
+                {% if p.configured %}
+                  <span class="tick tick-ok" title="Configured">✓</span>
+                {% else %}
+                  <span class="tick tick-no" title="Not configured">✕</span>
+                {% endif %}
+              </div>
+              <div class="provider-row-sub mono">{{ p.effective_model }}</div>
+            </div>
+            {% if p.active %}
+              <span class="pill pill-brand">Active</span>
+            {% elif not p.configured %}
+              <span class="pill">not configured</span>
+            {% endif %}
+          </button>
+        {% endfor %}
+      </div>
+
+      <dl class="kv" style="margin-top:var(--sp-4)">
+        <dt>Active credential</dt>
+        <dd>{{ ai_source }}</dd>
+      </dl>
+
+      {% if ai_advice %}
+        <p class="banner banner-warn" style="margin-top:var(--sp-3)">
+          <svg class="icon"><use href="#i-alert"/></svg>
+          <span>{{ ai_advice }}</span>
+        </p>
+      {% endif %}
+
+      <p class="banner is-hidden" id="select-status"></p>
+
+      <p class="hint">
+        The selected provider is used for every email and website review. Verify
+        with <code>python manage.py ai_status --live</code>;
+        <code>OUTREACH_AI_PROVIDER</code> is still honoured as the fallback when
+        nothing is chosen here.
+      </p>
+    </section>
+
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-send"/></svg> Sending
+        </h2>
+        <div class="card-head-end">
+          <span class="pill {% if smtp_password_set %}pill-ok{% else %}pill-warn{% endif %}">
+            <svg class="icon"><use href="#i-key"/></svg>
+            {% if smtp_password_set %}Password in .env{% else %}Password prompted{% endif %}
+          </span>
+        </div>
+      </div>
+
+      <dl class="kv">
+        <dt>Sender name</dt><dd>{{ sender_name }}</dd>
+        <dt>Sender email</dt><dd class="mono">{{ sender_email }}</dd>
+        <dt>Company</dt><dd>{{ sender_company|default:"—" }}</dd>
+        <dt>Provider</dt><dd>{{ smtp_provider.label|default:smtp_provider_key }}</dd>
+        <dt>SMTP host</dt><dd class="mono">{{ smtp_host }}</dd>
+        <dt>Rate limit</dt>
+        <dd>
+          1 message every {{ smtp_provider.delay }}s ·
+          up to {{ smtp_provider.daily_cap }}/day
+        </dd>
+      </dl>
+
+      {% if send_blocked %}
+        <p class="banner banner-warn" style="margin-top:var(--sp-3)">
+          <svg class="icon"><use href="#i-shield"/></svg>
+          <span>Sending is blocked in this environment
+            (<code>OUTREACH_BLOCK_SEND</code>). No SMTP connection will open.</span>
+        </p>
+      {% endif %}
+
+      <p class="hint">
+        The From header is always the authenticated address — sending as an
+        address you have not logged in to is refused. Verify with
+        <code>python manage.py smtp_check</code>.
+      </p>
+    </section>
+
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-scan"/></svg> Crawler
+        </h2>
+      </div>
+      <dl class="kv">
+        <dt>Contact address</dt><dd class="mono">{{ osm_contact }}</dd>
+        <dt>Internal pages</dt><dd>Target {{ crawl.target }}, hard cap {{ crawl.max_pages }}</dd>
+        <dt>Per-host delay</dt><dd>{{ crawl.delay }}s</dd>
+        <dt>Context budget</dt><dd>{{ crawl.context_budget }} characters per review</dd>
+      </dl>
+      <p class="hint">
+        <code>robots.txt</code> is obeyed per URL. A 401/403/429 or a bot-check
+        page stops the crawl for that site rather than being worked around.
+      </p>
+    </section>
+
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-shield"/></svg> Sending history
+        </h2>
+        <div class="card-head-end">
+          <a class="btn btn-accent btn-sm" href="{% url 'outreach:history_excel' %}">
+            <svg class="icon"><use href="#i-download"/></svg> Excel
+          </a>
+        </div>
+      </div>
+
+      <div class="stats" style="grid-template-columns:repeat(2,1fr)">
+        <div class="stat stat-ok">
+          <div class="stat-k"><svg class="icon"><use href="#i-check-circle"/></svg> Contacted</div>
+          <div class="stat-n">{{ history.sent }}</div>
+          <div class="stat-note">unique addresses</div>
+        </div>
+        <div class="stat">
+          <div class="stat-k"><svg class="icon"><use href="#i-globe"/></svg> Domains</div>
+          <div class="stat-n">{{ history.domains }}</div>
+          <div class="stat-note">distinct websites</div>
+        </div>
+      </div>
+
+      <dl class="kv" style="margin-top:var(--sp-4)">
+        <dt>Failed attempts</dt>
+        <dd>{{ history.failed }} <span class="muted">(retryable)</span></dd>
+        <dt>Do not contact</dt>
+        <dd>
+          {{ history.suppressed }} entr{{ history.suppressed|pluralize:"y,ies" }} —
+          <a href="{% url 'outreach:suppressions' %}">manage the list</a>
+        </dd>
+        <dt>Follow-ups</dt>
+        <dd>
+          up to {{ followup_max }} per lead, after
+          {% for d in followup_delays %}{% if not forloop.first %} then {% endif %}{{ d }}d{% endfor %} —
+          <a href="{% url 'outreach:followups' %}">replies &amp; follow-ups</a>
+        </dd>
+        <dt>Reply tracking</dt>
+        <dd>
+          {% if imap_host %}<span class="mono">{{ imap_host }}</span>{% else %}not configured{% endif %}
+          <span class="muted">(read-only, same account)</span>
+        </dd>
+        <dt>Deliberate re-contacts</dt>
+        <dd>{{ history.recontacts }} <span class="muted">(each with a written reason)</span></dd>
+        <dt>Excel export</dt>
+        <dd class="mono">{{ history.excel }}</dd>
+      </dl>
+
+      <p class="hint">
+        Every send reserves its address here before SMTP opens, so the same
+        business cannot be contacted twice — even by two campaigns running at
+        once. The spreadsheet is appended to after each run.
+      </p>
+    </section>
+
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-globe"/></svg> Data source
+        </h2>
+      </div>
+      <dl class="kv">
+        <dt>Geocoding</dt><dd>Nominatim (OpenStreetMap)</dd>
+        <dt>Business data</dt><dd>Overpass API (OpenStreetMap)</dd>
+        <dt>Licence</dt>
+        <dd><a href="https://www.openstreetmap.org/copyright" target="_blank"
+               rel="noopener">ODbL — attribution required</a></dd>
+        <dt>Max leads</dt><dd>{{ max_leads }} per search</dd>
+      </dl>
+      <p class="hint">
+        Both are public, documented APIs. Publishing collected data onward
+        requires OpenStreetMap attribution.
+      </p>
+    </section>
+
+  </div>
+
+
+  {% comment %}
+    The AI credential pool.
+
+    Each provider is a parent card; the keys saved under it are children, and
+    exactly one child is ACTIVE. Activating a different child is the only thing
+    needed to move every AI feature onto a different key — nothing else in the
+    application refers to a key directly.
+
+    A key is posted once, encrypted server-side, and never sent back: every
+    response carries masked hints, labels and counters instead.
+  {% endcomment %}
+  <section class="card" id="ai-credentials" style="margin-top:var(--sp-5)">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-key"/></svg> AI credentials
+      </h2>
+      <div class="card-head-end">
+        <span class="muted small">
+          {{ providers|length }} providers · {{ credential_total }}
+          credential{{ credential_total|pluralize }} · encrypted at rest
+        </span>
+      </div>
+    </div>
+
+    <p class="banner banner-info">
+      <svg class="icon"><use href="#i-info"/></svg>
+      <span>
+        Keep as many keys per provider as you like. <strong>One is ACTIVE</strong>
+        and every AI feature uses it; the rest sit ready to be switched to.
+        Resolution order is <strong>active credential → environment variable →
+        a clear error</strong>. Keys belong to your account and are never sent
+        back to the browser — only a masked hint.
+      </span>
+    </p>
+
+    {% if not credential_ui %}
+      <p class="banner banner-warn" style="margin-top:var(--sp-3)">
+        <svg class="icon"><use href="#i-shield"/></svg>
+        <span>Editing is disabled here
+          (<code>OUTREACH_CREDENTIALS_UI=0</code>). Set provider keys in
+          <code>.env</code>.</span>
+      </p>
+    {% endif %}
+
+    <div class="cred-grid">
+      {% for p in providers %}
+        <article class="cred-card" data-provider="{{ p.name }}"
+                 data-source="{{ p.source }}">
+          <header class="cred-head">
+            <div>
+              <h3 class="cred-name">
+                {{ p.label }}
+                {% if p.active %}<span class="pill pill-brand">Selected</span>{% endif %}
+              </h3>
+              <p class="cred-status">
+                {% if p.has_active %}
+                  <span class="dot dot-ok"></span>
+                  <b>{{ p.active_label }}</b>
+                  <span class="cred-source">active · {{ p.masked }}</span>
+                {% elif p.configured %}
+                  <span class="dot dot-warn"></span>
+                  <b>No active credential</b>
+                  <span class="cred-source">using {{ p.source_label|lower }}</span>
+                {% else %}
+                  <span class="dot dot-off"></span>
+                  <b>No active credential</b>
+                {% endif %}
+              </p>
+            </div>
+            {% if not p.sdk_installed %}
+              <span class="pill pill-warn" title="pip install {{ p.package }}">
+                SDK missing
+              </span>
+            {% endif %}
+          </header>
+
+          {% if p.advice %}
+            <p class="cred-advice">{{ p.advice }}</p>
+          {% endif %}
+
+          {% comment %}
+            The children. The JS rebuilds this list from the server's status
+            after every action, so the two renderings have to agree — see
+            renderChildren() in credentials.js.
+          {% endcomment %}
+          <ul class="cred-children" role="list">
+            {% for c in p.credentials %}
+              <li class="cred-child{% if c.is_active %} is-active{% endif %}"
+                  data-id="{{ c.id }}" data-status="{{ c.status }}">
+                <div class="cred-child-head">
+                  <span class="cred-mark" aria-hidden="true">{% if c.is_active %}●{% else %}○{% endif %}</span>
+                  <span class="cred-child-name">{{ c.label }}</span>
+                  {% if c.is_active %}
+                    <span class="pill pill-ok">ACTIVE</span>
+                  {% elif c.allow_fallback %}
+                    <span class="pill pill-warn" title="May be used for one retry when the active credential is rate limited">fallback</span>
+                  {% endif %}
+                  {% if c.status == "failing" or c.status == "error" %}
+                    <span class="pill pill-err" title="{{ c.last_error_detail }}">last request failed</span>
+                  {% endif %}
+                  <span class="spacer"></span>
+                  <span class="mono cred-child-key">{{ c.masked|default:"—" }}</span>
+                </div>
+
+                {% if c.description %}
+                  <p class="cred-child-note">{{ c.description }}</p>
+                {% endif %}
+
+                <dl class="cred-child-meta">
+                  <div><dt>Added</dt><dd>{{ c.created_at|slice:":10"|default:"Unknown" }}</dd></div>
+                  <div><dt>Last used</dt>
+                    <dd>{% if c.last_used_at %}{{ c.last_used_at|slice:":10" }}{% else %}Unknown{% endif %}</dd></div>
+                  <div><dt>Requests</dt><dd>{{ c.request_count }}</dd></div>
+                  <div><dt>Failed</dt><dd>{{ c.error_count }}</dd></div>
+                  <div><dt>Model</dt><dd>{{ c.model|default:"Provider default" }}</dd></div>
+                </dl>
+
+                {% if c.last_error_detail %}
+                  <p class="cred-child-err">
+                    {{ c.last_error_category|default:"error" }} —
+                    {{ c.last_error_detail }}
+                  </p>
+                {% endif %}
+                {% if c.last_test_result %}
+                  <p class="cred-child-test">Last test: {{ c.last_test_result }}</p>
+                {% endif %}
+
+                <div class="cred-child-actions">
+                  {% if c.is_active %}
+                    <button type="button" class="btn btn-ghost btn-sm cred-deactivate"
+                            {% if not credential_ui %}disabled{% endif %}>
+                      Deactivate
+                    </button>
+                  {% else %}
+                    <button type="button" class="btn btn-primary btn-sm cred-activate"
+                            {% if not credential_ui %}disabled{% endif %}>
+                      <svg class="icon icon-sm"><use href="#i-check"/></svg>
+                      <span class="btn-label">Activate</span>
+                      <span class="spinner" aria-hidden="true"></span>
+                    </button>
+                  {% endif %}
+                  <button type="button" class="btn btn-outline btn-sm cred-test">
+                    <svg class="icon icon-sm"><use href="#i-scan"/></svg>
+                    <span class="btn-label">Test</span>
+                    <span class="spinner" aria-hidden="true"></span>
+                  </button>
+                  {% if not c.is_active %}
+                    <button type="button" class="btn btn-ghost btn-sm cred-fallback"
+                            data-enabled="{{ c.allow_fallback|yesno:'1,' }}"
+                            aria-pressed="{{ c.allow_fallback|yesno:'true,false' }}"
+                            {% if not credential_ui %}disabled{% endif %}>
+                      {% if c.allow_fallback %}Fallback on{% else %}Use as fallback{% endif %}
+                    </button>
+                  {% endif %}
+                  <span class="spacer"></span>
+                  <button type="button"
+                          class="btn btn-ghost btn-sm btn-danger-ghost cred-delete"
+                          {% if not credential_ui %}disabled{% endif %}>
+                    <svg class="icon icon-sm"><use href="#i-x"/></svg> Delete
+                  </button>
+                </div>
+              </li>
+            {% empty %}
+              <li class="cred-child cred-child-empty">
+                No credentials added yet.
+                {% if p.env_present %}
+                  <code>{{ p.env_vars.0 }}</code> is set in the environment and
+                  is being used instead.
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+
+          <p class="cred-result banner is-hidden"></p>
+
+          {% comment %}
+            Adding is behind a disclosure so a card with three saved keys reads
+            as a list rather than a form. Open by default when there is nothing
+            saved yet, because then the form *is* the card.
+          {% endcomment %}
+          <details class="cred-add"{% if not p.credentials %} open{% endif %}>
+            <summary class="cred-add-toggle">
+              <svg class="icon icon-sm"><use href="#i-plus-circle"/></svg>
+              Add credential
+            </summary>
+
+            <div class="cred-add-body">
+              <div class="field">
+                <label class="label" for="lbl-{{ p.name }}">
+                  Name <span class="req">optional</span>
+                </label>
+                <input type="text" class="input cred-label" id="lbl-{{ p.name }}"
+                       maxlength="80" autocomplete="off"
+                       placeholder="Production, Backup, Testing…"
+                       {% if not credential_ui %}disabled{% endif %}>
+                <p class="hint">
+                  What you will recognise it by. Blank gives it the next
+                  “Credential N”.
+                </p>
+              </div>
+
+              <div class="field">
+                <label class="label" for="key-{{ p.name }}">API key</label>
+                <div class="cred-input">
+                  <input type="password" class="input cred-key" id="key-{{ p.name }}"
+                         autocomplete="off" spellcheck="false"
+                         placeholder="Paste the key"
+                         {% if not credential_ui %}disabled{% endif %}>
+                  <button type="button" class="btn btn-ghost btn-sm cred-reveal"
+                          aria-label="Show or hide the key"
+                          {% if not credential_ui %}disabled{% endif %}>
+                    <svg class="icon icon-sm"><use href="#i-eye"/></svg>
+                    <span class="cred-reveal-label">Show</span>
+                  </button>
+                </div>
+                <p class="hint">
+                  Encrypted before it is stored, and cleared from this field the
+                  moment it is sent.
+                  {% if p.key_prefix %}
+                    Keys for {{ p.label }} usually start
+                    <span class="mono">{{ p.key_prefix }}</span>.
+                  {% endif %}
+                </p>
+              </div>
+
+              <div class="field">
+                <label class="label" for="desc-{{ p.name }}">
+                  Note <span class="req">optional</span>
+                </label>
+                <input type="text" class="input cred-desc" id="desc-{{ p.name }}"
+                       maxlength="300" autocomplete="off"
+                       placeholder="Which account or billing plan this key is on"
+                       {% if not credential_ui %}disabled{% endif %}>
+              </div>
+
+              {% for extra in p.extras %}
+                <div class="field">
+                  <label class="label" for="x-{{ p.name }}-{{ extra.key }}">
+                    {{ extra.label }} <span class="req">optional</span>
+                  </label>
+                  <input type="text" class="input cred-extra"
+                         id="x-{{ p.name }}-{{ extra.key }}"
+                         data-extra="{{ extra.key }}"
+                         autocomplete="off" spellcheck="false"
+                         {% if not credential_ui %}disabled{% endif %}>
+                  <p class="hint">{{ extra.hint }}</p>
+                </div>
+              {% endfor %}
+
+              <div class="field">
+                <label class="label" for="m-{{ p.name }}">
+                  Model <span class="req">optional</span>
+                </label>
+                <input type="text" class="input cred-model" id="m-{{ p.name }}"
+                       placeholder="{{ p.default_model }}"
+                       autocomplete="off" spellcheck="false"
+                       {% if not credential_ui %}disabled{% endif %}>
+                <p class="hint">
+                  Leave blank for <span class="mono">{{ p.default_model }}</span>.
+                </p>
+              </div>
+
+              <label class="check-label cred-activate-wrap">
+                <input type="checkbox" class="check cred-activate-new"
+                       {% if not p.has_active %}checked{% endif %}
+                       {% if not credential_ui %}disabled{% endif %}>
+                <span>
+                  Make this the active credential
+                  {% if p.has_active %}
+                    <span class="hint">
+                      Replaces {{ p.active_label }} for every AI request.
+                    </span>
+                  {% endif %}
+                </span>
+              </label>
+
+              <div class="cred-actions">
+                <button type="button" class="btn btn-primary btn-sm cred-save"
+                        {% if not credential_ui %}disabled{% endif %}>
+                  <svg class="icon icon-sm"><use href="#i-check"/></svg>
+                  <span class="btn-label">Save credential</span>
+                  <span class="spinner" aria-hidden="true"></span>
+                </button>
+                <span class="spacer"></span>
+                <a class="small muted" href="{{ p.console_url }}" target="_blank"
+                   rel="noopener noreferrer">Get a key</a>
+              </div>
+            </div>
+          </details>
+
+          <p class="cred-foot">
+            {% if p.env_present %}
+              <code>{{ p.env_vars.0 }}</code> is also set in the environment. It
+              is used only when this provider has no active credential.
+            {% else %}
+              Environment fallback: <code>{{ p.env_vars.0 }}</code> (not set).
+            {% endif %}
+          </p>
+        </article>
+      {% endfor %}
+    </div>
+
+    {% comment %}
+      The audit trail. Answers the questions §11 asks after the fact — which
+      credential was used, why, when, and what happened — and holds no keys,
+      only labels and categories.
+    {% endcomment %}
+    <details class="cred-log" {% if not credential_events %}hidden{% endif %}>
+      <summary class="cred-add-toggle">
+        <svg class="icon icon-sm"><use href="#i-clock"/></svg>
+        Recent credential activity
+      </summary>
+      <ul class="cred-log-list" role="list">
+        {% for event in credential_events %}
+          <li class="cred-log-row">
+            <span class="pill">{{ event.get_kind_display }}</span>
+            <b>{{ event.label|default:event.provider }}</b>
+            <span class="muted">{{ event.detail }}</span>
+            <span class="spacer"></span>
+            <time class="muted small" datetime="{{ event.created_at|date:'c' }}">
+              {{ event.created_at|date:"j M H:i" }}
+            </time>
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="hint">
+        Recorded per credential, without keys or provider response bodies — a
+        category and a label are enough to act on, and a response body can quote
+        the request that carried the key.
+      </p>
+    </details>
+  </section>
+
+  <p class="banner banner-info">
+    <svg class="icon"><use href="#i-info"/></svg>
+    <span>
+      AI provider credentials can be set above and take effect immediately.
+      Everything else on this page comes from <code>.env</code> — edit it in the
+      project root and restart the server. <code>.env.example</code> lists every
+      supported key.
+    </span>
+  </p>
+
+</main>
+{% endblock %}
+
+{% block scripts %}
+  {% comment %}
+    The `__provider__` / `0` placeholders are substituted in the browser. Reversing
+    the URLs here rather than building them by hand in JS keeps the routes in one
+    place, and no key is ever part of one.
+  {% endcomment %}
+  <script src="{% static 'outreach/js/credentials.js' %}"
+          data-select-url="{% url 'outreach:ai_select' %}"
+          data-add-url="{% url 'outreach:credential_add' '__provider__' %}"
+          data-activate-url="{% url 'outreach:credential_activate' 0 %}"
+          data-deactivate-url="{% url 'outreach:credential_deactivate' 0 %}"
+          data-test-url="{% url 'outreach:credential_test' 0 %}"
+          data-fallback-url="{% url 'outreach:credential_fallback' 0 %}"
+          data-delete-url="{% url 'outreach:credential_delete' 0 %}"></script>
+{% endblock %}

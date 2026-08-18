@@ -1,0 +1,115 @@
+{% extends "shared/base.html" %}
+
+{% block title %}Campaigns · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-history"/></svg>
+        Campaigns
+      </h1>
+      <p class="page-sub">
+        Every outreach run on this machine, newest first. A lead already emailed
+        in an earlier campaign is flagged when it turns up again.
+      </p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-primary" href="{% url 'leads:index' %}">
+        <svg class="icon"><use href="#i-search"/></svg> New lead search
+      </a>
+    </div>
+  </header>
+
+  {% if totals %}
+    <div class="stats">
+      <div class="stat stat-brand">
+        <div class="stat-k"><svg class="icon"><use href="#i-history"/></svg> Campaigns</div>
+        <div class="stat-n">{{ totals.campaigns }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-list"/></svg> Leads</div>
+        <div class="stat-n">{{ totals.leads }}</div>
+      </div>
+      <div class="stat stat-ok">
+        <div class="stat-k"><svg class="icon"><use href="#i-check-circle"/></svg> Sent</div>
+        <div class="stat-n">{{ totals.sent }}</div>
+      </div>
+      <div class="stat stat-err">
+        <div class="stat-k"><svg class="icon"><use href="#i-x-circle"/></svg> Failed</div>
+        <div class="stat-n">{{ totals.failed }}</div>
+      </div>
+    </div>
+  {% endif %}
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-list"/></svg> All runs
+        <span class="badge">{{ rows|length }}</span>
+      </h2>
+    </div>
+
+    {% if rows %}
+      <div class="table-wrap"><div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Started</th><th>Campaign</th><th>Sender</th><th>State</th>
+              <th class="num">Leads</th><th class="num">Sent</th>
+              <th class="num">Failed</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for campaign, counts in rows %}
+              <tr>
+                <td class="mono small">{{ campaign.created_at|date:"j M Y H:i" }}</td>
+                <td>
+                  <span class="cell-title">{{ campaign.label }}</span>
+                  <span class="cell-sub mono">{{ campaign.id|stringformat:"s"|truncatechars:10 }}</span>
+                </td>
+                <td class="mono small">{{ campaign.sender_email|default:"—" }}</td>
+                <td>
+                  <span class="pill {% if campaign.phase == 'done' %}pill-ok{% elif campaign.phase == 'failed' %}pill-err{% elif campaign.phase == 'setup' %}pill{% else %}pill-brand{% endif %}">
+                    {{ campaign.get_phase_display }}
+                  </span>
+                </td>
+                <td class="num">{{ counts.total }}</td>
+                <td class="num">{{ counts.sent }}</td>
+                <td class="num">{{ counts.failed }}</td>
+                <td style="white-space:nowrap">
+                  <a class="btn btn-ghost btn-sm"
+                     href="{% url 'leads:index' %}?country={{ campaign.country|urlencode }}&amp;city={{ campaign.city|urlencode }}&amp;category={{ campaign.category|urlencode }}"
+                     title="Reopen the search this campaign came from">
+                    <svg class="icon icon-sm"><use href="#i-search"/></svg> Search again
+                  </a>
+                  <a class="btn btn-ghost btn-sm" href="{% url 'outreach:report' campaign.id %}">
+                    Report <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+                  </a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div></div>
+    {% else %}
+      <div class="empty">
+        <span class="empty-art" aria-hidden="true">
+          <svg class="icon"><use href="#i-history"/></svg>
+        </span>
+        <h3>No campaigns yet</h3>
+        <p>
+          Scrape some leads, tick the ones worth contacting, and press
+          <strong>Next: email campaign</strong> on the map screen.
+        </p>
+        <a class="btn btn-primary" href="{% url 'leads:index' %}">
+          <svg class="icon"><use href="#i-search"/></svg> Start a lead search
+        </a>
+      </div>
+    {% endif %}
+  </section>
+
+</main>
+{% endblock %}

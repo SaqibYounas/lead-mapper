@@ -1,0 +1,37 @@
+# Local development with Docker. Copy to `docker-compose.override.yml` and it is
+# picked up automatically by `docker compose up` -- no extra flags.
+#
+#   cp docker-compose.override.yml.example docker-compose.override.yml
+#   docker compose up --build
+#   open http://localhost:8000
+#
+# Do NOT put this on the server. It publishes the application on plain HTTP with
+# the code mounted from the host, which is right for a laptop and wrong for
+# anything reachable from the internet.
+
+services:
+  web:
+    # The code from the host, so an edit is live without a rebuild. The
+    # autoreloader belongs to `runserver`, so this pairs with the command below.
+    volumes:
+      - .:/app
+      - /app/staticfiles     # keep the image's copy; the bind mount would hide it
+      - data:/data
+    environment:
+      DJANGO_DEBUG: "1"
+      # DEBUG=1 makes ALLOWED_HOSTS permissive, so nothing else is needed here.
+      DJANGO_SSL_REDIRECT: "0"
+      DJANGO_HSTS_SECONDS: "0"
+      DJANGO_TRUST_PROXY_TLS: "0"
+    # runserver rather than Gunicorn: it reloads on save and gives the full
+    # traceback page. Still one process, so the campaign worker thread behaves as
+    # it does in production.
+    command: python manage.py runserver 0.0.0.0:8000
+    ports:
+      - "8000:8000"
+
+  # Not wanted locally: it would try to obtain a certificate for a machine that
+  # has no public DNS name. `docker compose up` starts only `web` with this in
+  # place, because the profile is never activated.
+  caddy:
+    profiles: ["disabled"]

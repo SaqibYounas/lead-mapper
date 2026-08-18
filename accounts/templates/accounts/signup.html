@@ -1,0 +1,79 @@
+{% extends "accounts/auth_base.html" %}
+
+{% block title %}Create an account · Lead Mapper{% endblock %}
+
+{% block card %}
+  <h1 class="auth-title">Create an account</h1>
+  <p class="auth-sub">
+    Your leads, campaigns and sending history stay yours — nobody else's account
+    can see them.
+  </p>
+
+  <p class="banner banner-err {% if not error %}is-hidden{% endif %}" id="form-error"
+     role="alert" aria-live="assertive">
+    <svg class="icon"><use href="#i-x-circle"/></svg>
+    <span>{{ error }}</span>
+  </p>
+
+  <form method="post" action="" class="auth-form" novalidate id="auth-form"
+        data-form="signup">
+    {% csrf_token %}
+
+    {% include "accounts/_field.html" with field=form.name label="Name" %}
+    {% include "accounts/_field.html" with field=form.email label="Email" %}
+
+    <div class="field" data-field="password">
+      <label class="label" for="{{ form.password.id_for_label }}">
+        Password <span class="req">required</span>
+      </label>
+
+      <div class="auth-input has-reveal">
+        {{ form.password }}
+        <span class="auth-state" aria-hidden="true">
+          <svg class="icon icon-yes"><use href="#i-check-circle"/></svg>
+          <svg class="icon icon-no"><use href="#i-x-circle"/></svg>
+        </span>
+        <button type="button" class="auth-reveal"
+                data-target="{{ form.password.id_for_label }}"
+                aria-label="Show password" aria-pressed="false">
+          <svg class="icon"><use href="#i-eye"/></svg>
+        </button>
+      </div>
+
+      {% comment %}
+        Guidance, not a verdict. The server's validators decide whether a
+        password is acceptable, so this never says "accepted" -- it says how
+        strong the password looks and what would improve it.
+      {% endcomment %}
+      <div class="pw-meter" id="pw-meter" data-score="0">
+        <div class="pw-bars" aria-hidden="true">
+          <span class="pw-bar"></span><span class="pw-bar"></span>
+          <span class="pw-bar"></span><span class="pw-bar"></span>
+        </div>
+        <p class="pw-note" id="pw-note" aria-live="polite">
+          {{ form.password.help_text }}
+        </p>
+      </div>
+
+      <p class="field-error" id="{{ form.password.id_for_label }}-error"
+         role="alert" aria-live="polite">{% for message in form.password.errors %}{{ message }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+    </div>
+
+    {% include "accounts/_field.html" with field=form.confirm_password label="Confirm password" reveal=1 %}
+
+    <p class="auth-caps" id="caps-warning" aria-live="polite">
+      <svg class="icon"><use href="#i-alert"/></svg>
+      <span>Caps Lock is on.</span>
+    </p>
+
+    <button type="submit" class="btn btn-primary btn-lg auth-submit">
+      <svg class="icon"><use href="#i-check"/></svg>
+      <span class="btn-label">Create account</span>
+      <span class="spinner" aria-hidden="true"></span>
+    </button>
+  </form>
+{% endblock %}
+
+{% block foot %}
+  Already have an account? <a href="{% url 'login' %}">Sign in</a>.
+{% endblock %}
