@@ -1,0 +1,101 @@
+{% extends "shared/base.html" %}
+
+{% block title %}Website audits · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-scan"/></svg>
+        Website audits
+      </h1>
+      <p class="page-sub">
+        Websites audited one at a time from a submitted address. Each one waits for
+        you to read it and press Send — nothing here has ever sent by itself.
+      </p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-primary" href="{% url 'outreach:audit_new' %}">
+        <svg class="icon"><use href="#i-plus-circle"/></svg> Audit a website
+      </a>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-list"/></svg> Audits
+        <span class="badge">{{ paging.total }}</span>
+      </h2>
+    </div>
+
+    {% if rows %}
+      <div class="table-wrap"><div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Website</th><th>State</th><th class="num">Pages</th>
+              <th class="num">Findings</th><th>Recipient</th><th>Started</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for job in rows %}
+              <tr>
+                <td>
+                  <a class="cell-title" href="{% url 'outreach:audit_view' job.pk %}">
+                    {{ job.site|default:job.submitted_url|truncatechars:40 }}
+                  </a>
+                  {% if job.business_name %}
+                    <span class="cell-sub">{{ job.business_name|truncatechars:40 }}</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="pill {% if job.state == 'sent' %}pill-ok{% elif job.state == 'failed' %}pill-err{% elif job.state == 'ready_for_review' %}pill-brand{% endif %}"
+                        {% if job.state_note %}title="{{ job.state_note }}"{% endif %}>
+                    {{ job.get_state_display }}
+                  </span>
+                </td>
+                <td class="num">{{ job.pages_crawled }}</td>
+                <td class="num">
+                  {% if job.no_findings %}
+                    <span class="muted" title="No evidence-based issues were found">—</span>
+                  {% else %}
+                    {{ job.findings|length }}
+                  {% endif %}
+                </td>
+                <td class="mono small">{{ job.recipient|default:"—" }}</td>
+                <td class="mono small">{{ job.created_at|date:"j M H:i" }}</td>
+                <td style="white-space:nowrap">
+                  <a class="btn btn-ghost btn-sm"
+                     href="{% url 'outreach:audit_view' job.pk %}">
+                    Open <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+                  </a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div></div>
+
+      {% include "shared/_pagination.html" with paging=paging %}
+    {% else %}
+      <div class="empty">
+        <span class="empty-art" aria-hidden="true">
+          <svg class="icon"><use href="#i-scan"/></svg>
+        </span>
+        <h3>No audits yet</h3>
+        <p>
+          Paste a website address and it is read, reviewed against what was actually
+          measured on its pages, and turned into a short email for you to check.
+        </p>
+        <a class="btn btn-primary" href="{% url 'outreach:audit_new' %}">
+          <svg class="icon"><use href="#i-scan"/></svg> Audit a website
+        </a>
+      </div>
+    {% endif %}
+  </section>
+
+</main>
+{% endblock %}

@@ -1,0 +1,335 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}{{ plan.name }} · Automation · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap" data-campaign="{{ campaign.id }}" data-plan="{{ plan.pk }}">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-gauge"/></svg>
+        {{ plan.name }}
+      </h1>
+      <p class="page-sub">
+        {{ plan.categories|join:", " }} in {{ plan.cities|join:", " }} ·
+        {{ plan.daily_target }}/day up to {{ plan.total_target }} ·
+        {{ plan.start_time|time:"H:i" }}–{% if plan.end_time %}{{ plan.end_time|time:"H:i" }}{% else %}midnight{% endif %}
+        {{ plan.timezone_name }}
+      </p>
+    </div>
+    <div class="page-actions">
+      <span class="pill status-pill{% if campaign.status == 'active' %} pill-ok{% elif campaign.status == 'paused' %} pill-warn{% elif campaign.status == 'stopped' or campaign.status == 'failed' %} pill-err{% elif campaign.status == 'completed' %} pill-brand{% endif %}">
+        {{ campaign.get_status_display }}
+      </span>
+
+      {% if campaign.status == 'draft' %}
+        {% comment %}
+          Start is its own endpoint rather than the generic status control: it
+          re-checks the mailbox and the credentials first, because a campaign that
+          enters RUNNING and then cannot send is worse than one that refuses to
+          start with a reason.
+        {% endcomment %}
+        <button type="button" class="btn btn-primary" id="automation-start">
+          <svg class="icon"><use href="#i-send"/></svg>
+          <span class="btn-label">Start campaign</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      {% endif %}
+
+      {% for control in controls %}
+        <button type="button"
+                class="btn campaign-control{% if control.danger %} btn-danger-ghost{% else %} btn-outline{% endif %}"
+                data-action="{{ control.action }}" title="{{ control.hint }}">
+          <span class="btn-label">{{ control.label }}</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      {% endfor %}
+    </div>
+  </header>
+
+  {# ------------------------------------------------------------------ #}
+  {# What the worker is doing, or why it is not                          #}
+  {# ------------------------------------------------------------------ #}
+  {% if campaign.status == 'draft' %}
+    <p class="banner banner-info" id="window-banner">
+      <svg class="icon"><use href="#i-info"/></svg>
+      <span>
+        <strong>Not started.</strong> Nothing is searched, crawled or sent until you
+        press <strong>Start campaign</strong>. {{ window.reason }}
+      </span>
+    </p>
+  {% elif campaign.status == 'completed' %}
+    <p class="banner banner-ok" id="window-banner">
+      <svg class="icon"><use href="#i-check-circle"/></svg>
+      <span>
+        <strong>Completed.</strong>
+        {{ plan.completion_reason|default:campaign.status_note }}
+      </span>
+    </p>
+  {% elif not campaign.may_send %}
+    <p class="banner banner-warn" id="window-banner">
+      <svg class="icon"><use href="#i-alert"/></svg>
+      <span>
+        <strong>{{ campaign.get_status_display }}.</strong>
+        No leads will be processed and nothing will be sent.
+        {% if campaign.status_note %}{{ campaign.status_note }}{% endif %}
+        Everything already sent, scheduled or replied to is kept, and resuming
+        continues from where it stopped.
+      </span>
+    </p>
+  {% elif window.open %}
+    <p class="banner banner-ok" id="window-banner">
+      <svg class="icon"><use href="#i-check-circle"/></svg>
+      <span>
+        <strong>Running.</strong> {{ window.reason }}
+        {{ figures.today_remaining }} of today's {{ figures.daily_target }} still
+        available.
+      </span>
+    </p>
+  {% else %}
+    <p class="banner banner-info" id="window-banner">
+      <svg class="icon"><use href="#i-clock"/></svg>
+      <span><strong>Waiting.</strong> {{ window.reason }}</span>
+    </p>
+  {% endif %}
+
+  {# ------------------------------------------------------------------ #}
+  {# Progress                                                            #}
+  {# ------------------------------------------------------------------ #}
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-chart"/></svg> Progress
+      </h2>
+      <div class="card-head-end">
+        <span class="muted small" id="last-activity">
+          {% if figures.last_activity %}
+            Last activity {{ figures.last_activity|date:"j M H:i" }}
+          {% else %}
+            No activity yet
+          {% endif %}
+        </span>
+      </div>
+    </div>
+
+    <div class="progress-pair">
+      <div class="progress-block">
+        <div class="progress-label">
+          <span>Today</span>
+          <b data-figure="today_line">{{ figures.today_sent }} / {{ figures.daily_target }}</b>
+        </div>
+        <div class="bar"><span class="bar-fill" data-bar="today"
+              style="width:{% widthratio figures.today_sent figures.daily_target 100 %}%"></span></div>
+      </div>
+      <div class="progress-block">
+        <div class="progress-label">
+          <span>Total</span>
+          <b data-figure="total_line">{{ figures.sent }} / {{ figures.total_target }}</b>
+        </div>
+        <div class="bar"><span class="bar-fill" data-bar="total"
+              style="width:{{ figures.percent }}%"></span></div>
+      </div>
+    </div>
+
+    <div class="stats" style="margin-top:var(--sp-4)">
+      <div class="stat stat-ok">
+        <div class="stat-k"><svg class="icon"><use href="#i-send"/></svg> Emails sent</div>
+        <div class="stat-n" data-figure="sent">{{ figures.sent }}</div>
+        <div class="stat-note">of {{ figures.total_target }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-scan"/></svg> Audited</div>
+        <div class="stat-n" data-figure="audited">{{ figures.audited }}</div>
+        <div class="stat-note">websites read</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-list"/></svg> Remaining</div>
+        <div class="stat-n" data-figure="remaining">{{ figures.remaining }}</div>
+        <div class="stat-note">to reach the target</div>
+      </div>
+      <div class="stat stat-brand">
+        <div class="stat-k"><svg class="icon"><use href="#i-mail"/></svg> Replies</div>
+        <div class="stat-n" data-figure="replies">{{ figures.replies }}</div>
+        <div class="stat-note">follow-ups stopped</div>
+      </div>
+    </div>
+
+    <div class="stats" style="margin-top:var(--sp-3)">
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-target"/></svg> Pool</div>
+        <div class="stat-n" data-figure="pool">{{ figures.pool }}</div>
+        <div class="stat-note">waiting to be processed</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-x"/></svg> Skipped</div>
+        <div class="stat-n" data-figure="skipped">{{ figures.skipped }}</div>
+        <div class="stat-note">each with a reason</div>
+      </div>
+      <div class="stat stat-err">
+        <div class="stat-k"><svg class="icon"><use href="#i-x-circle"/></svg> Failed</div>
+        <div class="stat-n" data-figure="failed">{{ figures.failed }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-edit"/></svg> Held for review</div>
+        <div class="stat-n" data-figure="held">{{ figures.held }}</div>
+        <div class="stat-note">written, not sent</div>
+      </div>
+    </div>
+
+    <dl class="kv" style="margin-top:var(--sp-4)">
+      <dt>Schedule</dt>
+      <dd>
+        {{ plan.start_date|date:"j M Y" }}{% if plan.end_date %} – {{ plan.end_date|date:"j M Y" }}{% endif %},
+        {{ plan.start_time|time:"H:i" }}–{% if plan.end_time %}{{ plan.end_time|time:"H:i" }}{% else %}midnight{% endif %}
+        <span class="mono">{{ plan.timezone_name }}</span>
+      </dd>
+      <dt>Next scheduled run</dt>
+      <dd data-figure="next_run">
+        {% if figures.next_run %}{{ figures.next_run|date:"j M Y, H:i" }}{% else %}—{% endif %}
+      </dd>
+      <dt>Sending from</dt>
+      <dd>
+        {% if plan.email_account %}
+          {{ plan.email_account.name }}
+          &lt;<span class="mono">{{ plan.email_account.sender_email }}</span>&gt; —
+          room for {{ figures.capacity_today }} more today
+        {% else %}
+          <span class="muted">no address selected</span>
+        {% endif %}
+      </dd>
+      <dt>Email template</dt>
+      <dd>{{ plan.template_key }}</dd>
+      <dt>Areas still to search</dt>
+      <dd>
+        <span data-figure="searches_left">{{ figures.searches_left }}</span>
+        of {{ figures.searches_total }}
+      </dd>
+      <dt>Follow-ups</dt>
+      <dd>
+        {% if plan.followups_enabled %}
+          prepared after {{ plan.followup_delay_days }} day{{ plan.followup_delay_days|pluralize }},
+          up to {{ plan.followup_max }} —
+          <span data-figure="followups_ready">{{ figures.followups_ready }}</span>
+          waiting for your approval
+          <span class="muted">(never sent automatically)</span>
+        {% else %}
+          off
+        {% endif %}
+      </dd>
+      <dt>Bounced / opted out</dt>
+      <dd>
+        <span data-figure="bounced">{{ figures.bounced }}</span> /
+        <span data-figure="opted_out">{{ figures.opted_out }}</span>
+      </dd>
+    </dl>
+
+    <p class="hint">
+      Every figure is counted from the records on each request. Nothing here is a
+      stored total, so the numbers cannot drift from what actually happened.
+    </p>
+  </section>
+
+  {# ------------------------------------------------------------------ #}
+  {# Activity log                                                        #}
+  {# ------------------------------------------------------------------ #}
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-history"/></svg> Activity
+      </h2>
+      <div class="card-head-end">
+        <span class="muted small">
+          Newest first, in {{ plan.timezone_name }}
+        </span>
+      </div>
+    </div>
+
+    <ol class="worklog" id="worklog" role="list">
+      {% for event in events %}
+        <li class="worklog-row{% if event.is_bad %} is-bad{% endif %}">
+          <time class="worklog-time" datetime="{{ event.created_at|date:'c' }}">
+            {{ event.created_at|date:"H:i" }}
+          </time>
+          <span class="worklog-kind pill">{{ event.get_kind_display }}</span>
+          <span class="worklog-what">
+            {{ event.message }}
+            {% if event.detail %}<span class="worklog-detail">{{ event.detail }}</span>{% endif %}
+          </span>
+        </li>
+      {% empty %}
+        <li class="worklog-row worklog-empty">
+          Nothing yet. The worker writes a line here for every decision it makes —
+          each lead it picks, each website it reads, each email it sends, and every
+          reason it skips one.
+        </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  {# ------------------------------------------------------------------ #}
+  {# Where it is looking                                                 #}
+  {# ------------------------------------------------------------------ #}
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-pin"/></svg> Areas
+      </h2>
+      <div class="card-head-end">
+        <span class="muted small">
+          One search per city and category, run once each
+        </span>
+      </div>
+    </div>
+
+    <div class="table-wrap"><div class="table-scroll">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>City</th><th>Category</th><th>State</th>
+            <th class="num">Found</th><th class="num">Added</th><th>Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for search in searches %}
+            <tr>
+              <td>{{ search.city }}</td>
+              <td>{{ search.category }}</td>
+              <td>
+                <span class="pill {% if search.status == 'done' %}pill-ok{% elif search.status == 'failed' %}pill-err{% elif search.status == 'empty' %}pill-warn{% endif %}">
+                  {{ search.get_status_display }}
+                </span>
+              </td>
+              <td class="num">{{ search.found }}</td>
+              <td class="num">{{ search.added }}</td>
+              <td class="small muted">{{ search.detail }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="muted">No areas configured.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div></div>
+  </section>
+
+  <p class="hint" style="display:flex;gap:var(--sp-2);align-items:flex-start">
+    <svg class="icon icon-sm" style="margin-top:2px"><use href="#i-shield"/></svg>
+    <span>
+      The worker only reads publicly accessible pages, obeys <code>robots.txt</code>,
+      and skips anything behind a login or a bot check. Every email is built from
+      findings the crawl actually measured — a claim that cannot be traced to one is
+      not sent.
+    </span>
+  </p>
+
+</main>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/campaigns.js' %}"
+          data-status-url="{% url 'outreach:campaign_status' '00000000-0000-0000-0000-000000000000' 'ACTION' %}"></script>
+  <script src="{% static 'js/automation.js' %}"
+          data-state-url="{% url 'outreach:automation_state' plan.pk %}"
+          data-start-url="{% url 'outreach:automation_start' plan.pk %}"></script>
+{% endblock %}

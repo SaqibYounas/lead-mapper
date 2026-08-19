@@ -1,0 +1,530 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}{{ job.site|default:"Audit" }} · Audit · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap" data-audit="{{ job.pk }}">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-scan"/></svg>
+        {{ job.site|default:job.submitted_url }}
+      </h1>
+      <p class="page-sub">
+        <a href="{{ job.url }}" target="_blank" rel="noopener noreferrer nofollow">
+          {{ job.url|truncatechars:70 }}
+          <svg class="icon icon-sm"><use href="#i-external"/></svg>
+        </a>
+        {% if job.business_name %}· {{ job.business_name }}{% endif %}
+      </p>
+    </div>
+    <div class="page-actions">
+      <span class="pill audit-state{% if job.state == 'sent' %} pill-ok{% elif job.state == 'failed' %} pill-err{% elif job.state == 'ready_for_review' %} pill-brand{% endif %}">
+        {{ job.get_state_display }}
+      </span>
+      {% if not job.running and not job.is_sent %}
+        <button type="button" class="btn btn-outline btn-sm" id="audit-retry">
+          <svg class="icon icon-sm"><use href="#i-refresh"/></svg>
+          <span class="btn-label">Audit again</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      {% endif %}
+      <a class="btn btn-ghost btn-sm" href="{% url 'outreach:audit_new' %}">
+        <svg class="icon icon-sm"><use href="#i-plus-circle"/></svg> New audit
+      </a>
+    </div>
+  </header>
+
+  {# ------------------------------------------------------------------ #}
+  {# While it runs (§4)                                                  #}
+  {# ------------------------------------------------------------------ #}
+  <section class="card" id="audit-progress"{% if not job.running %} hidden{% endif %}>
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-clock"/></svg> Audit in progress
+      </h2>
+      <div class="card-head-end">
+        <span class="muted small" data-audit-note>{{ job.state_note }}</span>
+      </div>
+    </div>
+
+    <div class="bar"><span class="bar-fill" data-audit-bar
+          style="width:{{ job.progress_percent }}%"></span></div>
+
+    <dl class="kv" style="margin-top:var(--sp-4)">
+      <dt>Website</dt><dd class="mono">{{ job.site }}</dd>
+      <dt>Pages found</dt><dd data-audit-found>{{ job.pages_found }}</dd>
+      <dt>Pages crawled</dt><dd data-audit-crawled>{{ job.pages_crawled }}</dd>
+      <dt>Audit status</dt>
+      <dd><span data-audit-label>{{ job.get_state_display }}</span></dd>
+    </dl>
+
+    <ul class="page-checks" data-audit-checks role="list">
+      {% for check in page_checks %}
+        <li class="page-check{% if check.found %} is-found{% endif %}">
+          {% if check.found %}
+            <svg class="icon icon-sm"><use href="#i-check-circle"/></svg>
+          {% else %}
+            <svg class="icon icon-sm"><use href="#i-x"/></svg>
+          {% endif %}
+          {{ check.label }}
+          <span class="muted small">
+            {% if check.found %}found{% else %}not found{% endif %}
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+
+    <p class="hint">
+      This is the crawler's own count, written as each page is read. You can close
+      this page — the audit runs on the server and will be here when you come back.
+    </p>
+  </section>
+
+  {# ------------------------------------------------------------------ #}
+  {# If it failed (§19)                                                  #}
+  {# ------------------------------------------------------------------ #}
+  {% if job.failed %}
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon" style="color:var(--err-500)"><use href="#i-x-circle"/></svg>
+          {{ job.get_failure_display|default:"The audit could not be completed" }}
+        </h2>
+      </div>
+      <p class="banner banner-err">
+        <svg class="icon"><use href="#i-alert"/></svg>
+        <span>{{ job.state_note }}</span>
+      </p>
+      <p class="hint">
+        No audit is produced from missing data — there are no findings and no email,
+        because there was nothing measured to base them on.
+        {% if job.pages_crawled %}
+          {{ job.pages_crawled }} page(s) were read before it stopped.
+        {% endif %}
+      </p>
+      <div class="toolbar">
+        <button type="button" class="btn btn-primary" id="audit-retry-2">
+          <svg class="icon"><use href="#i-refresh"/></svg>
+          <span class="btn-label">Try again</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+        <a class="btn btn-ghost" href="{% url 'outreach:audit_new' %}">
+          Audit a different website
+        </a>
+      </div>
+    </section>
+  {% endif %}
+
+  {# ------------------------------------------------------------------ #}
+  {# The results (§11)                                                   #}
+  {# ------------------------------------------------------------------ #}
+  {% if job.reviewable or job.is_sent %}
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-chart"/></svg> Audit complete
+        </h2>
+        <div class="card-head-end">
+          <span class="muted small">
+            {{ job.pages_crawled }} of {{ job.pages_found }} page(s) read
+          </span>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-k"><svg class="icon"><use href="#i-list"/></svg> Issues found</div>
+          <div class="stat-n">{{ findings.confirmed_count }}</div>
+          <div class="stat-note">with evidence</div>
+        </div>
+        <div class="stat stat-brand">
+          <div class="stat-k"><svg class="icon"><use href="#i-target"/></svg> In the email</div>
+          <div class="stat-n">{{ shortlist|length }}</div>
+          <div class="stat-note">strongest, ranked</div>
+        </div>
+        <div class="stat {% if contacts.found_email %}stat-ok{% else %}stat-err{% endif %}">
+          <div class="stat-k"><svg class="icon"><use href="#i-mail"/></svg> Contact</div>
+          <div class="stat-n" style="font-size:15px">
+            {{ job.recipient|default:"none found" }}
+          </div>
+          <div class="stat-note">
+            {% if contacts.emails %}{{ contacts.emails.0.where }}{% else %}nothing published{% endif %}
+          </div>
+        </div>
+        <div class="stat">
+          <div class="stat-k"><svg class="icon"><use href="#i-scan"/></svg> Pages read</div>
+          <div class="stat-n">{{ job.pages_crawled }}</div>
+        </div>
+      </div>
+
+      <ul class="page-checks" role="list" style="margin-top:var(--sp-4)">
+        {% for check in page_checks %}
+          <li class="page-check{% if check.found %} is-found{% endif %}">
+            {% if check.found %}
+              <svg class="icon icon-sm"><use href="#i-check-circle"/></svg>
+              {{ check.label }}
+              <a class="muted small" href="{{ check.url }}" target="_blank"
+                 rel="noopener noreferrer nofollow">{{ check.url|truncatechars:40 }}</a>
+            {% else %}
+              <svg class="icon icon-sm"><use href="#i-x"/></svg>
+              {{ check.label }} <span class="muted small">not found</span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+      <p class="hint">
+        A page that is not there is worth knowing about — for most trade businesses a
+        missing pricing or FAQ page is one of the commonest reasons a visitor leaves
+        without asking anything.
+      </p>
+    </section>
+
+    {# --- contact details (§8, §11, §17) --- #}
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-user"/></svg> Contact details
+        </h2>
+        <div class="card-head-end">
+          <span class="muted small">Read from the site — never guessed</span>
+        </div>
+      </div>
+
+      {% if not contacts.found_email %}
+        <p class="banner banner-warn">
+          <svg class="icon"><use href="#i-alert"/></svg>
+          <span>
+            <strong>No public email address was found on the website.</strong>
+            Nothing is invented to fill the gap — no <code>info@</code> guess. If you
+            know an address, type it into the recipient field below; the audit and its
+            findings are kept either way.
+          </span>
+        </p>
+        <details class="cred-add">
+          <summary class="cred-add-toggle">
+            Pages checked ({{ contacts.pages_checked|length }})
+          </summary>
+          <ul class="tidy-list" role="list">
+            {% for page in contacts.pages_checked %}
+              <li class="tidy-row">
+                <a class="small mono" href="{{ page }}" target="_blank"
+                   rel="noopener noreferrer nofollow">{{ page|truncatechars:80 }}</a>
+              </li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+
+      <dl class="kv">
+        <dt>Business</dt>
+        <dd>{{ job.business_name|default:"—" }}</dd>
+        {% if job.contact_name %}
+          <dt>Contact</dt><dd>{{ job.contact_name }}</dd>
+        {% endif %}
+        {% if contacts.phones %}
+          <dt>Phone</dt>
+          <dd>
+            {{ contacts.phones.0.value }}
+            <span class="muted small">({{ contacts.phones.0.where }})</span>
+          </dd>
+        {% endif %}
+        {% if contacts.addresses %}
+          <dt>Address</dt><dd>{{ contacts.addresses.0.value }}</dd>
+        {% endif %}
+        {% if contacts.hours %}
+          <dt>Hours</dt><dd class="small">{{ contacts.hours.0.value }}</dd>
+        {% endif %}
+        {% if contacts.socials %}
+          <dt>Social</dt>
+          <dd>
+            {% for social in contacts.socials %}
+              <a class="pill" href="{{ social.value }}" target="_blank"
+                 rel="noopener noreferrer nofollow">{{ social.label }}</a>
+            {% endfor %}
+          </dd>
+        {% endif %}
+      </dl>
+
+      {% if contacts.emails %}
+        {% comment %}
+          Every address found, ranked, with the page it came from and why it was
+          ranked where it was. The chosen one is a suggestion: §10 says show it and
+          let the user change it, and nothing is ever sent to more than one.
+        {% endcomment %}
+        <div class="table-wrap" style="margin-top:var(--sp-4)">
+          <table class="table">
+            <thead>
+              <tr>
+                <th></th><th>Address</th><th>Found on</th><th>Where</th>
+                <th>Confidence</th><th>Why this order</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for email in contacts.emails %}
+                <tr>
+                  <td>
+                    <input type="radio" class="check recipient-choice"
+                           name="recipient-choice" value="{{ email.value }}"
+                           {% if email.value == job.recipient %}checked{% endif %}
+                           {% if job.is_sent %}disabled{% endif %}>
+                  </td>
+                  <td class="mono small">{{ email.value }}</td>
+                  <td class="small">
+                    <a href="{{ email.source_url }}" target="_blank"
+                       rel="noopener noreferrer nofollow">
+                      {{ email.source_url|truncatechars:40 }}
+                    </a>
+                  </td>
+                  <td class="small">{{ email.where }}</td>
+                  <td>
+                    <span class="pill {% if email.confidence == 'high' %}pill-ok{% elif email.confidence == 'low' %}pill-warn{% endif %}">
+                      {{ email.confidence }}
+                    </span>
+                  </td>
+                  <td class="small muted">{{ email.note }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </section>
+
+    {# --- findings (§11) --- #}
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-list"/></svg> Findings
+        </h2>
+        <div class="card-head-end">
+          <span class="muted small">
+            Every one cites something measured on the site
+          </span>
+        </div>
+      </div>
+
+      {% if job.no_findings %}
+        <p class="banner banner-info">
+          <svg class="icon"><use href="#i-info"/></svg>
+          <span>
+            <strong>No strong evidence-based website issues were found in the pages
+            reviewed.</strong>
+            Nothing has been invented to give the email something to say, so no email
+            was drafted. The site may simply be in good order — or the pages that
+            would show a problem were not reachable.
+          </span>
+        </p>
+      {% endif %}
+
+      {% for level, rows in findings.bands %}
+          <h3 class="finding-band finding-{{ level|lower }}">
+            {{ level }}
+            <span class="badge">{{ rows|length }}</span>
+          </h3>
+          <ul class="findings" role="list">
+            {% for finding in rows %}
+              <li class="finding">
+                <p class="finding-issue">{{ finding.issue }}</p>
+                <dl class="finding-meta">
+                  <div><dt>Evidence</dt><dd>{{ finding.evidence }}</dd></div>
+                  {% if finding.page_url %}
+                    <div><dt>Affected page</dt>
+                      <dd><a href="{{ finding.page_url }}" target="_blank"
+                             rel="noopener noreferrer nofollow">{{ finding.page_url|truncatechars:56 }}</a></dd></div>
+                  {% endif %}
+                  <div><dt>Why it matters</dt><dd>{{ finding.why_it_matters }}</dd></div>
+                  <div><dt>Suggested fix</dt><dd>{{ finding.suggested_improvement }}</dd></div>
+                  {% if finding.business_benefit %}
+                    <div><dt>Possible benefit</dt><dd>{{ finding.business_benefit }}</dd></div>
+                  {% endif %}
+                </dl>
+              </li>
+            {% endfor %}
+          </ul>
+      {% endfor %}
+
+      {% if findings.unverified %}
+        <details class="cred-add">
+          <summary class="cred-add-toggle">
+            Could not be verified ({{ findings.unverified|length }})
+          </summary>
+          <p class="hint">
+            Kept apart from the findings above and never used in the email: the crawl
+            did not produce evidence for these, so presenting them as problems would
+            be presenting an assumption as a fact.
+          </p>
+          <ul class="findings" role="list">
+            {% for finding in findings.unverified %}
+              <li class="finding is-unverified">
+                <p class="finding-issue">{{ finding.issue }}</p>
+                <p class="small muted">Could not be verified from the available crawl.</p>
+              </li>
+            {% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+    </section>
+
+    {# --- the email (§14) --- #}
+    {% if draft and draft.subject %}
+      <section class="card" id="email-editor">
+        <div class="card-head">
+          <h2 class="card-title">
+            <svg class="icon"><use href="#i-mail"/></svg> Email draft
+          </h2>
+          <div class="card-head-end">
+            <span class="muted small">
+              {{ style.band }} · built on {{ shortlist|length }} finding(s)
+            </span>
+          </div>
+        </div>
+
+        {% if job.is_sent %}
+          <p class="banner banner-ok">
+            <svg class="icon"><use href="#i-check-circle"/></svg>
+            <span>
+              <strong>Sent to {{ job.recipient }}</strong>
+              on {{ job.sent_at|date:"j M Y, H:i" }}
+              {% if job.sent_account %}from {{ job.sent_account.name }}{% endif %}.
+              Provider message id <span class="mono small">{{ job.message_id }}</span>.
+            </span>
+          </p>
+        {% elif blocked %}
+          <p class="banner banner-warn">
+            <svg class="icon"><use href="#i-alert"/></svg>
+            <span>{{ blocked }}</span>
+          </p>
+        {% elif not can_send %}
+          <p class="banner banner-warn">
+            <svg class="icon"><use href="#i-alert"/></svg>
+            <span>
+              No sending address is ready, so the email cannot go out yet.
+              <a href="{% url 'outreach:settings' %}">Add one in Settings</a> — the
+              draft is saved and will be here.
+            </span>
+          </p>
+        {% endif %}
+
+        <div class="field">
+          <label class="label" for="draft-recipient">To</label>
+          <input type="email" class="input mono" id="draft-recipient"
+                 value="{{ job.recipient }}"
+                 placeholder="nobody@example.com"
+                 {% if job.is_sent %}disabled{% endif %}>
+          <p class="hint">
+            {% if job.recipient_manual %}
+              Entered by you.
+            {% elif contacts.emails %}
+              Chosen from the addresses published on the site.
+              {{ contacts.emails.0.note }}
+            {% else %}
+              Nothing was published on the site — type an address if you have one.
+            {% endif %}
+            Only ever one recipient.
+          </p>
+        </div>
+
+        <div class="field">
+          <label class="label" for="draft-subject">Subject</label>
+          <input type="text" class="input" id="draft-subject" maxlength="400"
+                 value="{{ draft.subject }}"
+                 {% if job.is_sent %}disabled{% endif %}>
+        </div>
+
+        <div class="field">
+          <label class="label" for="draft-body">Body</label>
+          <textarea class="textarea" id="draft-body" rows="16"
+                    {% if job.is_sent %}disabled{% endif %}>{{ draft.body }}</textarea>
+          <p class="hint">
+            <span id="word-count">{{ draft.body|wordcount }}</span> words.
+            A reply line{% if account and account.signature %} and
+            {{ account.name }}'s signature{% endif %} are added when it is sent.
+          </p>
+        </div>
+
+        {% if not job.is_sent %}
+          <div class="toolbar">
+            <button type="button" class="btn btn-outline" id="draft-regenerate">
+              <svg class="icon"><use href="#i-refresh"/></svg>
+              <span class="btn-label">Regenerate draft</span>
+              <span class="spinner" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="btn btn-outline" id="draft-save">
+              <svg class="icon"><use href="#i-check"/></svg>
+              <span class="btn-label">Save draft</span>
+              <span class="spinner" aria-hidden="true"></span>
+            </button>
+            <span class="spacer"></span>
+            {% if accounts|length > 1 %}
+              <select class="select" id="draft-account" style="max-width:260px">
+                {% for account_row in accounts %}
+                  <option value="{{ account_row.id }}"
+                          {% if not account_row.sendable %}disabled{% endif %}>
+                    {{ account_row.name }} — {{ account_row.sender_email }}
+                  </option>
+                {% endfor %}
+              </select>
+            {% endif %}
+            <button type="button" class="btn btn-primary btn-lg" id="draft-send"
+                    {% if not can_send or blocked %}disabled{% endif %}>
+              <svg class="icon"><use href="#i-send"/></svg>
+              <span class="btn-label">Send email</span>
+              <span class="spinner" aria-hidden="true"></span>
+            </button>
+          </div>
+          <p class="hint">
+            Nothing is sent until you press <strong>Send email</strong> and confirm
+            the recipient on the next step.
+          </p>
+        {% endif %}
+
+        <p class="banner is-hidden" id="draft-status"></p>
+      </section>
+    {% elif job.reviewable and not job.no_findings %}
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">
+            <svg class="icon"><use href="#i-mail"/></svg> Email draft
+          </h2>
+        </div>
+        <p class="banner banner-warn">
+          <svg class="icon"><use href="#i-alert"/></svg>
+          <span>
+            The audit is ready but the email could not be written.
+            {% if job.error %}<em>{{ job.error|truncatechars:200 }}</em>{% endif %}
+          </span>
+        </p>
+        <button type="button" class="btn btn-primary" id="draft-regenerate">
+          <svg class="icon"><use href="#i-refresh"/></svg>
+          <span class="btn-label">Write it now</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+        <p class="banner is-hidden" id="draft-status"></p>
+      </section>
+    {% endif %}
+  {% endif %}
+
+  <p class="hint" style="display:flex;gap:var(--sp-2);align-items:flex-start">
+    <svg class="icon icon-sm" style="margin-top:2px"><use href="#i-shield"/></svg>
+    <span>
+      Only publicly accessible pages on {{ job.site }} were read.
+      <code>robots.txt</code> was checked first, requests were spaced out, and
+      private or internal addresses are refused — including if the site tries to
+      redirect to one.
+    </span>
+  </p>
+
+</main>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/audit.js' %}"
+          data-state-url="{% url 'outreach:audit_state' job.pk %}"
+          data-save-url="{% url 'outreach:audit_save' job.pk %}"
+          data-regenerate-url="{% url 'outreach:audit_regenerate' job.pk %}"
+          data-send-url="{% url 'outreach:audit_send' job.pk %}"
+          data-retry-url="{% url 'outreach:audit_retry' job.pk %}"></script>
+{% endblock %}

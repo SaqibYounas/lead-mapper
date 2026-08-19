@@ -1,0 +1,144 @@
+{% extends "shared/base.html" %}
+
+{% block title %}Automation · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-gauge"/></svg>
+        Automation
+      </h1>
+      <p class="page-sub">
+        Campaigns that run without anybody watching. Each one finds businesses,
+        reads their websites, writes an email from what it measured and sends —
+        inside its own hours, up to its own limits, and stopping by itself.
+      </p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-primary" href="{% url 'outreach:automation_new' %}">
+        <svg class="icon"><use href="#i-plus-circle"/></svg> New automation campaign
+      </a>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-list"/></svg> Campaigns
+        <span class="badge">{{ paging.total }}</span>
+      </h2>
+    </div>
+
+    {% if rows %}
+      <div class="table-wrap"><div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Campaign</th><th>Status</th><th>Window</th>
+              <th class="num">Today</th><th class="num">Total</th>
+              <th>Progress</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr data-campaign="{{ row.campaign.id }}">
+                <td>
+                  <a class="cell-title" href="{% url 'outreach:automation_view' row.plan.pk %}">
+                    {{ row.plan.name }}
+                  </a>
+                  <span class="cell-sub">
+                    {{ row.plan.categories|join:", "|truncatechars:40 }} ·
+                    {{ row.plan.cities|join:", "|truncatechars:30 }}
+                  </span>
+                </td>
+                <td>
+                  <span class="pill status-pill{% if row.campaign.status == 'active' %} pill-ok{% elif row.campaign.status == 'paused' %} pill-warn{% elif row.campaign.status == 'stopped' or row.campaign.status == 'failed' %} pill-err{% elif row.campaign.status == 'completed' %} pill-brand{% endif %}"
+                        {% if row.campaign.status_note %}title="{{ row.campaign.status_note }}"{% endif %}>
+                    {{ row.campaign.get_status_display }}
+                  </span>
+                </td>
+                <td class="small">
+                  {% if row.window.open %}
+                    <span class="dot dot-ok"></span> open
+                  {% elif row.window.finished %}
+                    <span class="dot dot-off"></span> finished
+                  {% else %}
+                    <span class="dot dot-warn"></span> waiting
+                  {% endif %}
+                  <span class="muted">
+                    {{ row.plan.start_time|time:"H:i" }}–{% if row.plan.end_time %}{{ row.plan.end_time|time:"H:i" }}{% else %}24:00{% endif %}
+                    {{ row.plan.timezone_name }}
+                  </span>
+                </td>
+                <td class="num">{{ row.today }} / {{ row.daily_target }}</td>
+                <td class="num">{{ row.sent }} / {{ row.total_target }}</td>
+                <td style="min-width:120px">
+                  <div class="bar"><span class="bar-fill" style="width:{{ row.percent }}%"></span></div>
+                </td>
+                <td style="white-space:nowrap">
+                  <a class="btn btn-ghost btn-sm"
+                     href="{% url 'outreach:automation_view' row.plan.pk %}">
+                    Dashboard <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+                  </a>
+                  {% for control in row.controls %}
+                    <button type="button"
+                            class="btn btn-sm campaign-control{% if control.danger %} btn-danger-ghost{% else %} btn-outline{% endif %}"
+                            data-action="{{ control.action }}"
+                            title="{{ control.hint }}">
+                      <span class="btn-label">{{ control.label }}</span>
+                      <span class="spinner" aria-hidden="true"></span>
+                    </button>
+                  {% endfor %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div></div>
+
+      {% include "shared/_pagination.html" with paging=paging %}
+    {% else %}
+      <div class="empty">
+        <span class="empty-art" aria-hidden="true">
+          <svg class="icon"><use href="#i-gauge"/></svg>
+        </span>
+        <h3>No automation campaigns yet</h3>
+        <p>
+          Configure one once — countries, cities, categories, a daily and total
+          target, the hours it may run in and which mailbox it sends from — and the
+          background worker does the rest.
+        </p>
+        <a class="btn btn-primary" href="{% url 'outreach:automation_new' %}">
+          <svg class="icon"><use href="#i-plus-circle"/></svg> Create one
+        </a>
+      </div>
+    {% endif %}
+  </section>
+
+  {% if not accounts %}
+    <p class="banner banner-warn">
+      <svg class="icon"><use href="#i-alert"/></svg>
+      <span>
+        An automation campaign sends with nobody watching, so it needs a mailbox
+        that is active and has a stored password.
+        <a href="{% url 'outreach:settings' %}">Add a sending address</a> first.
+      </span>
+    </p>
+  {% endif %}
+
+  <p class="hint">
+    The worker runs from a scheduled job on the server, not from this page. Closing
+    the browser changes nothing; these screens only report what it has done.
+  </p>
+
+</main>
+{% endblock %}
+
+{% block scripts %}
+  {% load static %}
+  <script src="{% static 'js/campaigns.js' %}"
+          data-status-url="{% url 'outreach:campaign_status' '00000000-0000-0000-0000-000000000000' 'ACTION' %}"></script>
+{% endblock %}

@@ -1,0 +1,484 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}Create automation campaign · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-gauge"/></svg>
+        Create automation campaign
+      </h1>
+      <p class="page-sub">
+        Configure it once. A background worker then finds businesses, reads their
+        websites, writes an email from what it actually measured, and sends —
+        inside the hours you set, up to the number you set, in the timezone you
+        set. It stops on its own when a limit is reached.
+      </p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-ghost" href="{% url 'outreach:automation' %}">
+        <svg class="icon"><use href="#i-arrow-left"/></svg> All automation
+      </a>
+    </div>
+  </header>
+
+  {% if not can_send %}
+    {% comment %}
+      Nothing here can work without a mailbox, so the page says so before the form
+      rather than after a failed submit.
+    {% endcomment %}
+    <p class="banner banner-err">
+      <svg class="icon"><use href="#i-x-circle"/></svg>
+      <span>
+        <strong>No sending address is ready.</strong>
+        An automation campaign sends without anybody watching, so it needs a
+        mailbox that is active and has a stored password.
+        <a href="{% url 'outreach:settings' %}">Add one in Settings</a>, then come
+        back.
+      </span>
+    </p>
+  {% endif %}
+
+  {% if form.non_field_errors %}
+    <p class="banner banner-err">
+      <svg class="icon"><use href="#i-alert"/></svg>
+      <span>{{ form.non_field_errors|join:" " }}</span>
+    </p>
+  {% endif %}
+
+  <form method="post" id="automation-form" novalidate>
+    {% csrf_token %}
+
+    {# ---------------------------------------------------------------- #}
+    {# Campaign details                                                  #}
+    {# ---------------------------------------------------------------- #}
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-tag"/></svg> Campaign details
+        </h2>
+      </div>
+
+      <div class="field">
+        <label class="label" for="{{ form.name.id_for_label }}">
+          {{ form.name.label }} <span class="req">required</span>
+        </label>
+        <input type="text" class="input" name="name"
+               id="{{ form.name.id_for_label }}" maxlength="120"
+               value="{{ form.name.value|default:'' }}"
+               placeholder="HVAC Dallas outreach" autocomplete="off">
+        <p class="hint">{{ form.name.help_text }}</p>
+        {% for error in form.name.errors %}
+          <p class="field-error">{{ error }}</p>
+        {% endfor %}
+      </div>
+    </section>
+
+    {# ---------------------------------------------------------------- #}
+    {# Target audience                                                   #}
+    {# ---------------------------------------------------------------- #}
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-target"/></svg> Target audience
+        </h2>
+      </div>
+
+      {% comment %}
+        Three chip pickers. Each keeps its selection in hidden inputs, so the form
+        posts a plain list and works the same whether the JavaScript loaded or not
+        — the fallback is a comma-separated text box, which the field also accepts.
+      {% endcomment %}
+      <div class="field">
+        <label class="label" for="pick-country">
+          {{ form.countries.label }} <span class="req">required</span>
+        </label>
+        <div class="chips" data-picker="countries" id="pick-country-chips"></div>
+        <input class="input" id="pick-country" list="country-options" type="text"
+               placeholder="Type a country and press Enter" autocomplete="off">
+        <datalist id="country-options">
+          {% for country in countries %}<option value="{{ country }}"></option>{% endfor %}
+        </datalist>
+        <p class="hint">
+          The cities below are checked against these where the reference data
+          knows them.
+        </p>
+        {% for error in form.countries.errors %}
+          <p class="field-error">{{ error }}</p>
+        {% endfor %}
+      </div>
+
+      <div class="field">
+        <label class="label" for="pick-city">
+          {{ form.cities.label }} <span class="req">required</span>
+        </label>
+        <div class="chips" data-picker="cities" id="pick-city-chips"></div>
+        <input class="input" id="pick-city" list="city-options" type="text"
+               placeholder="Type a city and press Enter" autocomplete="off">
+        <datalist id="city-options"></datalist>
+        <p class="hint" id="city-hint">
+          Choose a country first and the list fills in. Any place name is
+          accepted — the geocoder decides.
+        </p>
+        {% for error in form.cities.errors %}
+          <p class="field-error">{{ error }}</p>
+        {% endfor %}
+      </div>
+
+      <div class="field">
+        <label class="label" for="pick-category">
+          {{ form.categories.label }} <span class="req">required</span>
+        </label>
+        <div class="chips" data-picker="categories" id="pick-category-chips"></div>
+        <input class="input" id="pick-category" list="category-options" type="text"
+               placeholder="Type a category and press Enter" autocomplete="off">
+        <datalist id="category-options">
+          {% for category in categories %}<option value="{{ category }}"></option>{% endfor %}
+        </datalist>
+        <p class="hint">
+          The listed ones map to known map tags. Anything else is searched as a
+          free-text tag, which finds less.
+        </p>
+        {% for error in form.categories.errors %}
+          <p class="field-error">{{ error }}</p>
+        {% endfor %}
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label class="label" for="{{ form.quality.id_for_label }}">
+            {{ form.quality.label }}
+          </label>
+          <select class="select" name="quality" id="{{ form.quality.id_for_label }}">
+            {% for value, label in form.fields.quality.choices %}
+              <option value="{{ value }}"
+                {% if form.quality.value == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <p class="hint">{{ form.quality.help_text }}</p>
+        </div>
+
+        <div class="field">
+          <span class="label">Contact addresses</span>
+          <label class="check-label cred-activate-wrap">
+            <input type="checkbox" class="check" name="discover_emails"
+                   {% if form.discover_emails.value %}checked{% endif %}>
+            <span>
+              {{ form.discover_emails.label }}
+              <span class="hint">{{ form.discover_emails.help_text }}</span>
+            </span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    {# ---------------------------------------------------------------- #}
+    {# Daily limits                                                      #}
+    {# ---------------------------------------------------------------- #}
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-gauge"/></svg> Limits
+        </h2>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label class="label" for="{{ form.daily_target.id_for_label }}">
+            {{ form.daily_target.label }} <span class="req">required</span>
+          </label>
+          <input type="number" class="input" name="daily_target" min="1"
+                 id="{{ form.daily_target.id_for_label }}"
+                 value="{{ form.daily_target.value|default:25 }}">
+          <p class="hint">{{ form.daily_target.help_text }}</p>
+          {% for error in form.daily_target.errors %}
+            <p class="field-error">{{ error }}</p>
+          {% endfor %}
+        </div>
+
+        <div class="field">
+          <label class="label" for="{{ form.total_target.id_for_label }}">
+            {{ form.total_target.label }} <span class="req">required</span>
+          </label>
+          <input type="number" class="input" name="total_target" min="1"
+                 id="{{ form.total_target.id_for_label }}"
+                 value="{{ form.total_target.value|default:100 }}">
+          <p class="hint">{{ form.total_target.help_text }}</p>
+          {% for error in form.total_target.errors %}
+            <p class="field-error">{{ error }}</p>
+          {% endfor %}
+        </div>
+
+        <div class="field">
+          <label class="label" for="{{ form.send_gap_seconds.id_for_label }}">
+            {{ form.send_gap_seconds.label }}
+          </label>
+          <input type="number" class="input" name="send_gap_seconds" min="0"
+                 id="{{ form.send_gap_seconds.id_for_label }}"
+                 value="{{ form.send_gap_seconds.value|default:0 }}">
+          <p class="hint">{{ form.send_gap_seconds.help_text }}</p>
+        </div>
+      </div>
+    </section>
+
+    {# ---------------------------------------------------------------- #}
+    {# Schedule                                                          #}
+    {# ---------------------------------------------------------------- #}
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-clock"/></svg> Schedule
+        </h2>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label class="label" for="{{ form.start_date.id_for_label }}">
+            {{ form.start_date.label }} <span class="req">required</span>
+          </label>
+          <input type="date" class="input" name="start_date"
+                 id="{{ form.start_date.id_for_label }}"
+                 value="{{ form.start_date.value|date:'Y-m-d' }}">
+          {% for error in form.start_date.errors %}
+            <p class="field-error">{{ error }}</p>
+          {% endfor %}
+        </div>
+        <div class="field">
+          <label class="label" for="{{ form.start_time.id_for_label }}">
+            {{ form.start_time.label }} <span class="req">required</span>
+          </label>
+          <input type="time" class="input" name="start_time"
+                 id="{{ form.start_time.id_for_label }}"
+                 value="{{ form.start_time.value|time:'H:i'|default:'09:00' }}">
+          {% for error in form.start_time.errors %}
+            <p class="field-error">{{ error }}</p>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label class="label" for="{{ form.end_date.id_for_label }}">
+            {{ form.end_date.label }}
+          </label>
+          <input type="date" class="input" name="end_date"
+                 id="{{ form.end_date.id_for_label }}"
+                 value="{{ form.end_date.value|date:'Y-m-d'|default:'' }}">
+          <p class="hint">{{ form.end_date.help_text }}</p>
+          {% for error in form.end_date.errors %}
+            <p class="field-error">{{ error }}</p>
+          {% endfor %}
+        </div>
+        <div class="field">
+          <label class="label" for="{{ form.end_time.id_for_label }}">
+            {{ form.end_time.label }}
+          </label>
+          <input type="time" class="input" name="end_time"
+                 id="{{ form.end_time.id_for_label }}"
+                 value="{{ form.end_time.value|time:'H:i'|default:'' }}">
+          <p class="hint">{{ form.end_time.help_text }}</p>
+          {% for error in form.end_time.errors %}
+            <p class="field-error">{{ error }}</p>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="{{ form.timezone_name.id_for_label }}">
+          {{ form.timezone_name.label }} <span class="req">required</span>
+        </label>
+        <select class="select" name="timezone_name"
+                id="{{ form.timezone_name.id_for_label }}">
+          {% for zone in zones %}
+            <option value="{{ zone }}"
+              {% if form.timezone_name.value == zone %}selected{% endif %}>{{ zone }}</option>
+          {% endfor %}
+        </select>
+        <p class="hint">
+          {{ form.timezone_name.help_text }} The window below is read in this zone,
+          and so is “today” for the daily target.
+        </p>
+        {% for error in form.timezone_name.errors %}
+          <p class="field-error">{{ error }}</p>
+        {% endfor %}
+      </div>
+
+      <p class="banner banner-info">
+        <svg class="icon"><use href="#i-info"/></svg>
+        <span id="window-note">
+          Nothing is sent outside this window. A day that reaches its target waits
+          for the next one.
+        </span>
+      </p>
+    </section>
+
+    {# ---------------------------------------------------------------- #}
+    {# Email account and template                                        #}
+    {# ---------------------------------------------------------------- #}
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-mail"/></svg> Email account and template
+        </h2>
+      </div>
+
+      <div class="field">
+        <label class="label" for="{{ form.email_account.id_for_label }}">
+          {{ form.email_account.label }} <span class="req">required</span>
+        </label>
+        <select class="select" name="email_account"
+                id="{{ form.email_account.id_for_label }}">
+          {% for account in accounts %}
+            <option value="{{ account.id }}"
+                    {% if not account.sendable %}disabled{% endif %}
+                    {% if form.email_account.value|stringformat:"s" == account.id|stringformat:"s" %}selected{% endif %}>
+              {{ account.name }} — {{ account.sender_email }}
+              {% if not account.sendable %}(cannot send){% else %}
+                ({{ account.remaining_today }} left today){% endif %}
+            </option>
+          {% endfor %}
+        </select>
+        <p class="hint">{{ form.email_account.help_text }}</p>
+        {% for error in form.email_account.errors %}
+          <p class="field-error">{{ error }}</p>
+        {% endfor %}
+      </div>
+
+      <div class="field">
+        <span class="label">{{ form.template_key.label }} <span class="req">required</span></span>
+        {% for style in styles %}
+          <label class="check-label template-option">
+            <input type="radio" name="template_key" value="{{ style.key }}"
+                   {% if form.template_key.value == style.key %}checked{% elif not form.template_key.value and forloop.first %}checked{% endif %}>
+            <span>
+              <b>{{ style.label }}</b>
+              <span class="pill">{{ style.band }}</span>
+              <span class="hint">{{ style.summary }}</span>
+            </span>
+          </label>
+        {% endfor %}
+        {% for error in form.template_key.errors %}
+          <p class="field-error">{{ error }}</p>
+        {% endfor %}
+      </div>
+
+      <div class="field">
+        <label class="label" for="{{ form.service_pitch.id_for_label }}">
+          <svg class="icon"><use href="#i-sparkles"/></svg>
+          {{ form.service_pitch.label }} <span class="req">required</span>
+        </label>
+        <textarea class="textarea" name="service_pitch" rows="7"
+                  id="{{ form.service_pitch.id_for_label }}">{{ form.service_pitch.value|default:'' }}</textarea>
+        <p class="hint">{{ form.service_pitch.help_text }}</p>
+        {% for error in form.service_pitch.errors %}
+          <p class="field-error">{{ error }}</p>
+        {% endfor %}
+      </div>
+    </section>
+
+    {# ---------------------------------------------------------------- #}
+    {# Follow-ups                                                        #}
+    {# ---------------------------------------------------------------- #}
+    <section class="card card-lift">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-refresh"/></svg> Follow-ups
+        </h2>
+      </div>
+
+      <p class="banner banner-warn">
+        <svg class="icon"><use href="#i-shield"/></svg>
+        <span>
+          <strong>A follow-up is never sent automatically.</strong>
+          The worker drafts one when it comes due and marks it <em>Ready to
+          review</em>. It is sent when you press <strong>Send follow-up</strong> on
+          the Replies screen — there is no setting here that changes that.
+        </span>
+      </p>
+
+      <label class="check-label cred-activate-wrap">
+        <input type="checkbox" class="check" name="followups_enabled"
+               {% if form.followups_enabled.value %}checked{% endif %}>
+        <span>
+          {{ form.followups_enabled.label }}
+          <span class="hint">{{ form.followups_enabled.help_text }}</span>
+        </span>
+      </label>
+
+      <div class="field-row" style="margin-top:var(--sp-4)">
+        <div class="field">
+          <label class="label" for="{{ form.followup_delay_days.id_for_label }}">
+            {{ form.followup_delay_days.label }}
+          </label>
+          <input type="number" class="input" name="followup_delay_days" min="1"
+                 id="{{ form.followup_delay_days.id_for_label }}"
+                 value="{{ form.followup_delay_days.value|default:3 }}">
+          {% for error in form.followup_delay_days.errors %}
+            <p class="field-error">{{ error }}</p>
+          {% endfor %}
+        </div>
+        <div class="field">
+          <label class="label" for="{{ form.followup_max.id_for_label }}">
+            {{ form.followup_max.label }}
+          </label>
+          <input type="number" class="input" name="followup_max" min="0" max="5"
+                 id="{{ form.followup_max.id_for_label }}"
+                 value="{{ form.followup_max.value|default:2 }}">
+          {% for error in form.followup_max.errors %}
+            <p class="field-error">{{ error }}</p>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+
+    {# ---------------------------------------------------------------- #}
+    {# Review & create                                                   #}
+    {# ---------------------------------------------------------------- #}
+    <section class="card card-lift" id="review-card">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-check-circle"/></svg> Review
+        </h2>
+      </div>
+
+      <p class="hint">You are about to create:</p>
+      <dl class="kv" id="review-summary">
+        <dt>Nothing configured yet</dt>
+        <dd>Fill the sections above and this fills in.</dd>
+      </dl>
+
+      <p class="banner banner-info" style="margin-top:var(--sp-4)">
+        <svg class="icon"><use href="#i-info"/></svg>
+        <span>
+          Creating it does not start it. The next screen shows the campaign with a
+          <strong>Start</strong> button, and the background worker picks it up from
+          there — not the browser, so you can close this tab.
+        </span>
+      </p>
+
+      <div class="toolbar" style="margin-top:var(--sp-4)">
+        <span class="spacer"></span>
+        <button type="submit" class="btn btn-primary btn-lg"
+                {% if not can_send %}disabled{% endif %}>
+          <svg class="icon"><use href="#i-check"/></svg>
+          <span class="btn-label">Create campaign</span>
+        </button>
+      </div>
+    </section>
+  </form>
+
+</main>
+
+{{ form.countries.value|json_script:"initial-countries" }}
+{{ form.cities.value|json_script:"initial-cities" }}
+{{ form.categories.value|json_script:"initial-categories" }}
+{% endblock %}
+
+{% block scripts %}
+  <script src="{% static 'js/automation_form.js' %}"
+          data-cities-url="{% url 'leads:cities' %}"></script>
+{% endblock %}

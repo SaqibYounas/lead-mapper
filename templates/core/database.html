@@ -1,0 +1,341 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}Database · Settings · Lead Mapper{% endblock %}
+
+{% block content %}
+{# ------------------------------------------------------------------------- #}
+{# Settings → Database.                                                       #}
+{#                                                                            #}
+{# No key is rendered anywhere on this page. `db.supabase.anon_masked` and     #}
+{# `service_masked` are masks built server-side; the two password inputs are   #}
+{# always empty on load and an empty one means "keep what is stored", so the   #}
+{# browser never needs to be told a key in order to save the form.            #}
+{# ------------------------------------------------------------------------- #}
+<main class="page-wrap">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-settings"/></svg>
+        Database
+      </h1>
+      <p class="page-sub">
+        Which database this deployment stores everything in. Changing it moves no
+        data: nothing is copied, and nothing is deleted.
+      </p>
+    </div>
+    <div class="page-head-actions">
+      <a class="btn btn-ghost btn-sm" href="{% url 'outreach:settings' %}">
+        <svg class="icon icon-sm"><use href="#i-arrow-left"/></svg> Back to settings
+      </a>
+    </div>
+  </header>
+
+  <div class="settings-grid">
+
+    {# --------------------------------------------------------------------- #}
+    {# Active database                                                       #}
+    {# --------------------------------------------------------------------- #}
+    <section class="card card-lift" id="db-active">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-check-circle"/></svg> Active database
+        </h2>
+      </div>
+
+      <p class="provider-row-name">
+        <span class="db-dot" aria-hidden="true">●</span>
+        <strong id="db-active-label">{{ db.active_label }}</strong>
+      </p>
+
+      <dl class="kv">
+        <dt>Status</dt>
+        <dd id="db-active-status">
+          {% if db.active == LOCAL %}
+            {% if db.local.status.ready %}
+              <span class="tick tick-ok">✓</span> Ready
+            {% else %}
+              <span class="tick tick-no">⚠</span> {{ db.local.status.summary }}
+            {% endif %}
+          {% else %}
+            <span class="tick tick-ok">✓</span> Connected
+          {% endif %}
+        </dd>
+        <dt>Connection</dt>
+        <dd class="mono small" id="db-active-detail">{{ db.active_description }}</dd>
+      </dl>
+
+      {% if db.pending_restart %}
+        <p class="banner banner-warn" id="db-pending" style="margin-top:var(--sp-3)">
+          <svg class="icon"><use href="#i-alert"/></svg>
+          <span>
+            <strong>{{ db.selection|title }}</strong> has been selected but this
+            process is still connected to <strong>{{ db.active_label }}</strong>.
+            Django reads the database configuration once when it starts, so the
+            change takes effect on the next restart.
+          </span>
+        </p>
+      {% endif %}
+
+      <p class="hint">
+        Choose a database below. Each choice is checked before it is recorded, and a
+        check that fails leaves the current database exactly as it is.
+      </p>
+    </section>
+
+    {# --------------------------------------------------------------------- #}
+    {# Choose                                                                #}
+    {# --------------------------------------------------------------------- #}
+    <section class="card card-lift" id="db-choose">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-list"/></svg> Choose database
+        </h2>
+      </div>
+
+      <div class="provider-list" id="db-select" role="radiogroup"
+           aria-label="Database">
+        <button type="button" class="provider-row db-pick
+                   {% if db.selection == LOCAL or not db.selection and db.active == LOCAL %}is-active{% endif %}"
+                role="radio" data-target="{{ LOCAL }}"
+                aria-checked="{% if db.selection == LOCAL %}true{% else %}false{% endif %}">
+          <span class="empty-art" style="width:34px;height:34px;border-radius:10px">
+            <svg class="icon icon-sm"><use href="#i-list"/></svg>
+          </span>
+          <div class="provider-row-main">
+            <div class="provider-row-name">
+              Local Database
+              {% if db.local.status.ready %}
+                <span class="tick tick-ok" title="Ready">✓</span>
+              {% else %}
+                <span class="tick tick-no" title="Not ready">⚠</span>
+              {% endif %}
+            </div>
+            <div class="provider-row-sub">SQLite, configured automatically</div>
+          </div>
+          {% if db.active == LOCAL %}<span class="pill pill-brand">In use</span>{% endif %}
+        </button>
+
+        <button type="button" class="provider-row db-pick
+                   {% if db.selection == SUPABASE %}is-active{% endif %}"
+                role="radio" data-target="{{ SUPABASE }}"
+                aria-checked="{% if db.selection == SUPABASE %}true{% else %}false{% endif %}">
+          <span class="empty-art" style="width:34px;height:34px;border-radius:10px">
+            <svg class="icon icon-sm"><use href="#i-globe"/></svg>
+          </span>
+          <div class="provider-row-main">
+            <div class="provider-row-name">
+              Supabase
+              {% if db.supabase.status.ready %}
+                <span class="tick tick-ok" title="Ready">✓</span>
+              {% else %}
+                <span class="tick tick-no" title="{{ db.supabase.status.summary }}">✕</span>
+              {% endif %}
+            </div>
+            <div class="provider-row-sub">Postgres, hosted</div>
+          </div>
+          {% if db.active == SUPABASE %}<span class="pill pill-brand">In use</span>
+          {% elif not db.supabase.status.ready %}<span class="pill">{{ db.supabase.status.summary|lower }}</span>{% endif %}
+        </button>
+      </div>
+
+      <p class="banner is-hidden" id="db-status"></p>
+    </section>
+
+    {# --------------------------------------------------------------------- #}
+    {# Supabase                                                              #}
+    {# --------------------------------------------------------------------- #}
+    <section class="card" id="db-supabase" style="margin-top:var(--sp-5)">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-globe"/></svg> Supabase
+        </h2>
+        <span class="muted small" id="db-supabase-summary">
+          {{ db.supabase.status.summary }}
+        </span>
+      </div>
+
+      {# The one thing this page cannot do, said before the form rather than after
+         a failure. The three fields below are PostgREST API credentials; the
+         database password is in DATABASE_URL, and asking for it again here would
+         mean a second copy of it in a second place. #}
+      {% if not db.supabase.database_url_present %}
+        <p class="banner banner-warn">
+          <svg class="icon"><use href="#i-alert"/></svg>
+          <span>
+            <strong>DATABASE_URL is not set.</strong> Django connects to Postgres
+            directly, so the database connection comes from that environment
+            variable — the three keys below are Supabase API credentials and cannot
+            open a Postgres connection on their own. Copy the URI from the Supabase
+            dashboard under <em>Project Settings → Database → Connection string</em>
+            into <code>DATABASE_URL</code>, then this page can switch to it. The
+            connection string carries the database password, which is why it belongs
+            in the environment and not in a browser form.
+          </span>
+        </p>
+      {% else %}
+        <p class="banner banner-ok">
+          <svg class="icon"><use href="#i-check"/></svg>
+          <span>
+            <code>DATABASE_URL</code> is set, so the Postgres connection is
+            configured. The three fields below are the Supabase API credentials.
+          </span>
+        </p>
+      {% endif %}
+
+      <div class="field-row">
+        <div class="field">
+          <label class="label" for="db-url">Supabase URL</label>
+          <input type="url" class="input" id="db-url" name="url"
+                 value="{{ db.supabase.url }}"
+                 placeholder="https://xxxxx.supabase.co"
+                 {% if 'url' in db.supabase.from_env %}readonly{% endif %}>
+          {% if 'url' in db.supabase.from_env %}
+            <p class="hint">Set by the <code>SUPABASE_URL</code> environment
+              variable, so it cannot be edited here.</p>
+          {% endif %}
+        </div>
+
+        <div class="field">
+          <label class="label" for="db-anon">Anon / Public Key</label>
+          {# Always empty on load. The stored value is never sent to a browser. #}
+          <input type="password" class="input" id="db-anon" name="anon_key"
+                 autocomplete="new-password" placeholder="sb_publishable_…"
+                 {% if 'anon_key' in db.supabase.from_env %}readonly{% endif %}>
+          <p class="hint">
+            {% if 'anon_key' in db.supabase.from_env %}
+              Set by <code>SUPABASE_PUBLISHABLE_KEY</code>, so it cannot be edited here.
+            {% elif db.supabase.anon_set %}
+              Stored: <span class="mono">{{ db.supabase.anon_masked }}</span>. Leave
+              blank to keep it.
+            {% else %}
+              Not set yet.
+            {% endif %}
+          </p>
+        </div>
+
+        <div class="field">
+          <label class="label" for="db-service">Service Role / Secret Key</label>
+          <input type="password" class="input" id="db-service" name="service_key"
+                 autocomplete="new-password" placeholder="sb_secret_…"
+                 {% if 'service_key' in db.supabase.from_env %}readonly{% endif %}>
+          <p class="hint">
+            {% if 'service_key' in db.supabase.from_env %}
+              Set by <code>SUPABASE_SECRET_KEY</code>, so it cannot be edited here.
+            {% elif db.supabase.service_set %}
+              Stored: <span class="mono">{{ db.supabase.service_masked }}</span>.
+              Leave blank to keep it.
+            {% else %}
+              Not set yet.
+            {% endif %}
+          </p>
+        </div>
+      </div>
+
+      <p class="hint">
+        The service role key bypasses row-level security. It is encrypted at rest with
+        a key derived from <code>DJANGO_SECRET_KEY</code>, is never sent back to a
+        browser, and is never written to a log. After saving, only a masked hint is
+        shown.
+      </p>
+
+      <div class="cred-actions" style="margin-top:var(--sp-4)">
+        <button type="button" class="btn btn-ghost btn-sm" id="db-test-supabase">
+          <svg class="icon icon-sm"><use href="#i-scan"/></svg> Test Connection
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" id="db-save-supabase">
+          <svg class="icon icon-sm"><use href="#i-check"/></svg> Save &amp; Use Supabase
+        </button>
+      </div>
+
+      <p class="banner is-hidden" id="db-supabase-result"></p>
+    </section>
+
+    {# --------------------------------------------------------------------- #}
+    {# Local                                                                 #}
+    {# --------------------------------------------------------------------- #}
+    <section class="card" id="db-local" style="margin-top:var(--sp-5)">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-list"/></svg> Local database
+        </h2>
+      </div>
+
+      <p>Local database is automatically configured.</p>
+
+      <dl class="kv">
+        <dt>Status</dt>
+        <dd id="db-local-status">
+          {% if db.local.status.ready %}
+            <span class="tick tick-ok">✓</span> Ready
+          {% else %}
+            <span class="tick tick-no">⚠</span> Local database is not ready
+          {% endif %}
+        </dd>
+        <dt>Configuration</dt>
+        <dd>Automatic</dd>
+        <dt>Credentials</dt>
+        <dd class="muted">None required</dd>
+      </dl>
+
+      {% if db.local.status.detail %}
+        <p class="hint" id="db-local-detail">{{ db.local.status.detail }}</p>
+      {% endif %}
+
+      <div class="cred-actions" style="margin-top:var(--sp-4)">
+        <button type="button" class="btn btn-ghost btn-sm" id="db-check-local">
+          <svg class="icon icon-sm"><use href="#i-scan"/></svg> Check Local Database
+        </button>
+        <button type="button" class="btn btn-primary btn-sm" id="db-use-local"
+                {% if db.active == LOCAL and db.selection == LOCAL %}disabled{% endif %}>
+          <svg class="icon icon-sm"><use href="#i-check"/></svg> Use Local Database
+        </button>
+      </div>
+
+      <p class="banner is-hidden" id="db-local-result"></p>
+
+      <p class="hint">
+        The local database is one SQLite file in the data directory. Django creates it
+        on first use, so there is no host, port, user or password to configure — and
+        nothing on this page will overwrite an existing one.
+      </p>
+    </section>
+
+    {# --------------------------------------------------------------------- #}
+    {# What switching does not do                                            #}
+    {# --------------------------------------------------------------------- #}
+    <section class="card" style="margin-top:var(--sp-5)">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-shield"/></svg> What switching does, and does not
+        </h2>
+      </div>
+      <ul class="hint-list">
+        <li><strong>No data is moved.</strong> Switching changes which database the
+          application opens. It does not copy anything from one to the other, and it
+          deletes nothing from either.</li>
+        <li><strong>A restart is required.</strong> Django reads the database
+          configuration once at startup, and background campaign work runs in threads
+          holding connections from it. The choice is recorded now and used from the
+          next restart.</li>
+        <li><strong>Run migrations on a database you switch to.</strong>
+          <code>python manage.py migrate</code>. The connection test says whether the
+          schema is already there.</li>
+        <li><strong>To copy data between them</strong>, use
+          <code>python manage.py db_transfer --dry-run</code> first. It is a separate,
+          explicit command precisely so that no button on a settings page can move a
+          database by accident.</li>
+        <li><strong>Scheduled jobs follow this setting.</strong> Cron runs
+          <code>manage.py</code> in a new process, which reads the same selection —
+          so follow-ups, automation and audits use whichever database is active,
+          without a second place to configure.</li>
+      </ul>
+    </section>
+
+  </div>
+</main>
+
+<script>window.DB_STATE_URL = "{% url 'core:database_state' %}";</script>
+<script src="{% static 'js/database.js' %}" defer></script>
+{% endblock %}

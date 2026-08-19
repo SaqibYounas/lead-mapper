@@ -1,0 +1,77 @@
+{% comment %}
+  One pagination control, used by every paginated list.
+
+  Include it with the dictionary `page_context()` returns:
+
+      {% include "shared/_pagination.html" with paging=paging %}
+
+  `paging.query` already carries the current search, filters and sort with a
+  trailing `&`, which is what makes page 2 keep them. Losing the filter on the
+  second page is the bug that makes pagination feel broken, so every link here is
+  built from it rather than from the path alone.
+{% endcomment %}
+
+{% if paging.total %}
+  <nav class="pager" aria-label="Pagination">
+    <p class="pager-summary" role="status">{{ paging.summary }}</p>
+
+    {% if paging.has_other_pages %}
+      <div class="pager-links">
+        {% if paging.page.has_previous %}
+          <a class="pager-step" href="?{{ paging.query }}page={{ paging.page.previous_page_number }}"
+             rel="prev">
+            <svg class="icon icon-sm"><use href="#i-arrow-left"/></svg> Previous
+          </a>
+        {% else %}
+          <span class="pager-step is-off" aria-disabled="true">
+            <svg class="icon icon-sm"><use href="#i-arrow-left"/></svg> Previous
+          </span>
+        {% endif %}
+
+        <ol class="pager-pages">
+          {% for number in paging.page_numbers %}
+            {% if number is None %}
+              <li class="pager-gap" aria-hidden="true">…</li>
+            {% elif number == paging.page.number %}
+              <li>
+                <span class="pager-page is-current" aria-current="page">{{ number }}</span>
+              </li>
+            {% else %}
+              <li>
+                <a class="pager-page" href="?{{ paging.query }}page={{ number }}">{{ number }}</a>
+              </li>
+            {% endif %}
+          {% endfor %}
+        </ol>
+
+        {% if paging.page.has_next %}
+          <a class="pager-step" href="?{{ paging.query }}page={{ paging.page.next_page_number }}"
+             rel="next">
+            Next <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+          </a>
+        {% else %}
+          <span class="pager-step is-off" aria-disabled="true">
+            Next <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+          </span>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {% comment %}
+      Page size. Links rather than a select, so it works without JavaScript and so
+      the choice is a real URL somebody can bookmark. Changing it returns to page
+      one, because "row 300 with 20 per page" and "row 300 with 100 per page" are
+      different rows and keeping the number would land somewhere arbitrary.
+    {% endcomment %}
+    <div class="pager-size">
+      <span class="pager-size-label">Per page</span>
+      {% for size in paging.page_sizes %}
+        {% if size == paging.per_page %}
+          <span class="pager-page is-current" aria-current="true">{{ size }}</span>
+        {% else %}
+          <a class="pager-page" href="?{{ paging.query }}per_page={{ size }}">{{ size }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </nav>
+{% endif %}

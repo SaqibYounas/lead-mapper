@@ -1,0 +1,11 @@
+# Production.
+#
+#     python -m pip install -r requirements/production.txt
+#
+# The application plus the WSGI server. Deliberately no linters, no test tools and
+# no documentation extras: a smaller image has less in it to go wrong, and nothing
+# here is imported by anything the site serves.
+
+-r base.txt
+
+gunicorn>=23.0            # the WSGI server; see DEPLOY.md

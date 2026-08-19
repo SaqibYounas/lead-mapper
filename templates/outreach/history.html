@@ -1,0 +1,174 @@
+{% extends "shared/base.html" %}
+{% load static %}
+
+{% block title %}Campaigns · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-history"/></svg>
+        Campaigns
+      </h1>
+      <p class="page-sub">
+        Every outreach run on this machine, newest first. A lead already emailed
+        in an earlier campaign is flagged when it turns up again.
+      </p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-primary" href="{% url 'leads:index' %}">
+        <svg class="icon"><use href="#i-search"/></svg> New lead search
+      </a>
+    </div>
+  </header>
+
+  {% if totals %}
+    <div class="stats">
+      <div class="stat stat-brand">
+        <div class="stat-k"><svg class="icon"><use href="#i-history"/></svg> Campaigns</div>
+        <div class="stat-n">{{ totals.campaigns }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k"><svg class="icon"><use href="#i-list"/></svg> Leads</div>
+        <div class="stat-n">{{ totals.leads }}</div>
+      </div>
+      <div class="stat stat-ok">
+        <div class="stat-k"><svg class="icon"><use href="#i-check-circle"/></svg> Sent</div>
+        <div class="stat-n">{{ totals.sent }}</div>
+      </div>
+      <div class="stat stat-err">
+        <div class="stat-k"><svg class="icon"><use href="#i-x-circle"/></svg> Failed</div>
+        <div class="stat-n">{{ totals.failed }}</div>
+      </div>
+    </div>
+  {% endif %}
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-list"/></svg> All runs
+        <span class="badge">{{ paging.total }}</span>
+      </h2>
+    </div>
+
+    {% comment %}
+      Filtering is a GET form, so a filtered list is a URL somebody can bookmark or
+      send on, and the page links keep it (see `paging.query`).
+    {% endcomment %}
+    <form class="filter-row" method="get" role="search">
+      <label class="filter-label" for="h-q">Search</label>
+      <input class="input" type="search" id="h-q" name="q" value="{{ search }}"
+             placeholder="City, country or category" autocomplete="off">
+      <label class="filter-label" for="h-status">Status</label>
+      <select class="select" id="h-status" name="status">
+        <option value="">Any status</option>
+        {% for value, label in statuses %}
+          <option value="{{ value }}"{% if value == status %} selected{% endif %}>
+            {{ label }}
+          </option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-outline btn-sm" type="submit">
+        <svg class="icon icon-sm"><use href="#i-filter"/></svg> Filter
+      </button>
+      {% if search or status %}
+        <a class="btn btn-ghost btn-sm" href="{% url 'outreach:history' %}">Clear</a>
+      {% endif %}
+    </form>
+
+    {% if rows %}
+      <div class="table-wrap"><div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Started</th><th>Campaign</th><th>Sender</th>
+              <th>Status</th><th>State</th>
+              <th class="num">Leads</th><th class="num">Sent</th>
+              <th class="num">Failed</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for campaign, counts, controls in rows %}
+              <tr data-campaign="{{ campaign.id }}">
+                <td class="mono small">{{ campaign.created_at|date:"j M Y H:i" }}</td>
+                <td>
+                  <span class="cell-title">{{ campaign.label }}</span>
+                  <span class="cell-sub mono">{{ campaign.id|stringformat:"s"|truncatechars:10 }}</span>
+                </td>
+                <td class="mono small">{{ campaign.sender_email|default:"—" }}</td>
+                {% comment %}
+                  Two columns, because they answer different questions. Status is
+                  what a person decided -- active, paused, stopped. State is what
+                  the machinery is doing. A campaign can be paused while its last
+                  send is still finishing, and one column could not say that.
+                {% endcomment %}
+                <td>
+                  <span class="pill status-pill{% if campaign.status == 'active' %} pill-ok{% elif campaign.status == 'paused' %} pill-warn{% elif campaign.status == 'stopped' or campaign.status == 'failed' %} pill-err{% elif campaign.status == 'completed' %} pill-brand{% endif %}"
+                        {% if campaign.status_note %}title="{{ campaign.status_note }}"{% endif %}>
+                    {{ campaign.get_status_display }}
+                  </span>
+                </td>
+                <td>
+                  <span class="pill {% if campaign.phase == 'done' %}pill-ok{% elif campaign.phase == 'failed' %}pill-err{% elif campaign.phase == 'setup' %}pill{% else %}pill-brand{% endif %}">
+                    {{ campaign.get_phase_display }}
+                  </span>
+                </td>
+                <td class="num">{{ counts.total }}</td>
+                <td class="num">{{ counts.sent }}</td>
+                <td class="num">{{ counts.failed }}</td>
+                <td style="white-space:nowrap">
+                  <a class="btn btn-ghost btn-sm"
+                     href="{% url 'leads:index' %}?country={{ campaign.country|urlencode }}&amp;city={{ campaign.city|urlencode }}&amp;category={{ campaign.category|urlencode }}"
+                     title="Reopen the search this campaign came from">
+                    <svg class="icon icon-sm"><use href="#i-search"/></svg> Search again
+                  </a>
+                  <a class="btn btn-ghost btn-sm" href="{% url 'outreach:report' campaign.id %}">
+                    Report <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+                  </a>
+                  {% for control in controls %}
+                    <button type="button"
+                            class="btn btn-sm campaign-control{% if control.danger %} btn-danger-ghost{% else %} btn-outline{% endif %}"
+                            data-action="{{ control.action }}"
+                            title="{{ control.hint }}">
+                      <span class="btn-label">{{ control.label }}</span>
+                      <span class="spinner" aria-hidden="true"></span>
+                    </button>
+                  {% endfor %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div></div>
+
+      {% include "shared/_pagination.html" with paging=paging %}
+    {% else %}
+      <div class="empty">
+        <span class="empty-art" aria-hidden="true">
+          <svg class="icon"><use href="#i-history"/></svg>
+        </span>
+        <h3>No campaigns yet</h3>
+        <p>
+          Scrape some leads, tick the ones worth contacting, and press
+          <strong>Next: email campaign</strong> on the map screen.
+        </p>
+        <a class="btn btn-primary" href="{% url 'leads:index' %}">
+          <svg class="icon"><use href="#i-search"/></svg> Start a lead search
+        </a>
+      </div>
+    {% endif %}
+  </section>
+
+</main>
+{% endblock %}
+
+{% block scripts %}
+  {% comment %}
+    The placeholders are substituted in the browser. Reversing the route here
+    rather than building it by hand keeps it in one place.
+  {% endcomment %}
+  <script src="{% static 'js/campaigns.js' %}"
+          data-status-url="{% url 'outreach:campaign_status' '00000000-0000-0000-0000-000000000000' 'ACTION' %}"></script>
+{% endblock %}
