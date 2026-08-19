@@ -1,0 +1,54 @@
+# Project metadata and tool configuration.
+#
+# One file rather than several dotfiles: ruff, and anything else added later, are
+# configured here so a reader looking for "how is this project checked" has one
+# place to look. There is no build backend section because this is an application,
+# not a distributable package -- it is deployed from a checkout, not installed
+# from a wheel.
+
+[project]
+name = "lead-mapper"
+version = "1.0.0"
+description = "Lead discovery, website auditing and evidence-based outreach."
+requires-python = ">=3.11"
+
+# Lint configuration.
+#
+# The selection is deliberately narrow: rules that catch real defects (unused
+# names, undefined names, shadowed imports, broken f-strings) plus import order.
+# Ruff's wider default set includes opinions that fight Django rather than help
+# it -- RUF012 wants ClassVar on every `default=list` model field, and SIM117
+# would collapse `with` blocks that read better apart -- so those are not
+# selected rather than silenced one by one.
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+extend-exclude = ["**/migrations/*"]
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "F",      # pyflakes: undefined and unused names
+    "W",      # pycodestyle warnings
+    "I",      # import sorting
+]
+
+# `# noqa: BLE001` comments mark deliberate broad excepts and explain why. BLE is
+# not selected here, which would make RUF100 call those comments unused -- but
+# they are documentation for the next reader, so RUF100 stays off.
+ignore = [
+    "E501",   # line length is checked by review, not by a hard fail
+    "E741",   # single-letter names are occasionally the clearest option
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Settings assemble configuration at module level; imports follow the sections
+# they belong to rather than the top of the file.
+"config/settings/*.py" = ["E402", "F403", "F405"]
+# Tests import fixtures and helpers that a reader needs to see even when a
+# particular module only uses some of them.
+"**/test*.py" = ["F401"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps", "config"]

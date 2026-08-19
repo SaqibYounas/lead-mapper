@@ -18,8 +18,17 @@ services:
       - /app/staticfiles     # keep the image's copy; the bind mount would hide it
       - data:/data
     environment:
-      DJANGO_DEBUG: "1"
-      # DEBUG=1 makes ALLOWED_HOSTS permissive, so nothing else is needed here.
+      # The development settings, named explicitly because the image cannot be
+      # relied on to leave this alone: its Dockerfile sets
+      # DJANGO_SETTINGS_MODULE=config.settings.production as an image-level ENV,
+      # and an image ENV beats `manage.py`'s setdefault. Without this line
+      # `runserver` comes up with DEBUG off, no traceback pages and no
+      # autoreload-friendly error output -- looking like the override did nothing.
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      # DEBUG and a permissive ALLOWED_HOSTS come from the development settings
+      # module itself, so there is nothing to switch on here. The three below are
+      # read by `base.py` and would otherwise be inherited from .env, where a
+      # server's values may well be set.
       DJANGO_SSL_REDIRECT: "0"
       DJANGO_HSTS_SECONDS: "0"
       DJANGO_TRUST_PROXY_TLS: "0"
@@ -35,3 +44,21 @@ services:
   # place, because the profile is never activated.
   caddy:
     profiles: ["disabled"]
+
+# --------------------------------------------------------------------------- #
+# Running the checks inside the container
+# --------------------------------------------------------------------------- #
+# The image installs `requirements/production.txt`, which is the application and
+# gunicorn and nothing else -- no ruff, no test tooling. The test suite still runs,
+# because Django's test runner is part of Django:
+#
+#   docker compose exec web python manage.py test
+#
+# `ruff` is not in the image. Run it on the host, where `requirements/development.txt`
+# is installed, or add the dev dependencies to the running container:
+#
+#   docker compose exec web pip install -r requirements/development.txt
+#   docker compose exec web ruff check .
+#
+# That install does not survive a rebuild, which is deliberate: the served image
+# stays free of tooling it does not need.

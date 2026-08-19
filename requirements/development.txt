@@ -1,0 +1,12 @@
+# Development and CI.
+#
+#     python -m pip install -r requirements/development.txt
+#
+# Everything the application needs, plus the tools used to check it. None of these
+# are imported by application code, so a server and the Docker image install
+# production.txt instead -- base.txt plus gunicorn -- and stay smaller for it.
+
+-r base.txt
+
+ruff>=0.6                 # linting and import order; configured in pyproject.toml
+pillow>=10.0              # docs/make_workflow.py only, for the workflow diagram

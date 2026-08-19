@@ -41,5 +41,21 @@ __pycache__/
 # to the README does not invalidate the dependency layer.
 README.md
 DEPLOY.md
+SUPABASE.md
 docs/
 *.png
+
+# Lint and cache state from the host. `.ruff_cache` in particular is keyed to host
+# paths, so it is useless inside the image and only makes the context bigger.
+.ruff_cache/
+
+# Raw SQL kept for reference -- the Supabase row-level-security policies. Applied
+# to the database by hand, never read by the application at runtime.
+sql/
+
+# Tests are NOT excluded, deliberately. `docker compose exec web python manage.py
+# test` is the fastest way to establish that a deployed image is sound, and the
+# suite needs no dependency the image lacks -- Django's test runner is part of
+# Django. That covers apps/*/tests/ and the top-level tests/ package alike. They
+# cost a few hundred kilobytes; being able to check a running container is worth
+# more than that.

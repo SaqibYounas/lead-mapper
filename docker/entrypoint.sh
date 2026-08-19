@@ -9,6 +9,25 @@ DB="${DJANGO_DATA_DIR:-/data}/outreach.sqlite3"
 
 echo "==> Lead Mapper starting"
 
+# Which settings module, said out loud. Since the settings were split into
+# base/development/production this is the single fact that most changes how the
+# container behaves -- DEBUG, ALLOWED_HOSTS, cookie security, whether a missing
+# SECRET_KEY is fatal -- and it can be overridden from four places: the image ENV,
+# compose's `environment:`, the override file, and .env. One line in the log turns
+# "why is it serving tracebacks" into a five-second answer.
+echo "    settings: ${DJANGO_SETTINGS_MODULE:-config.settings.development (manage.py default)}"
+
+case "${DJANGO_SETTINGS_MODULE:-}" in
+    *development)
+        # Not fatal: the development override deliberately does this, and a laptop is
+        # entitled to run whatever it likes. But it is worth being loud about, because
+        # the same line on a public box means DEBUG is on and ALLOWED_HOSTS is "*".
+        echo "WARNING: running with the DEVELOPMENT settings -- DEBUG is on and any" >&2
+        echo "         Host header is accepted. Correct for a laptop; on a reachable" >&2
+        echo "         machine set DJANGO_SETTINGS_MODULE=config.settings.production." >&2
+        ;;
+esac
+
 # Refuse to run with the development secret key. The consequences are not
 # theoretical: SECRET_KEY signs the session cookies, and it also derives the
 # encryption key for AI credentials saved through Settings. A container that
@@ -61,7 +80,7 @@ WORKING="'crawling', 'analysing', 'generating', 'cancel_requested'"
 # `-v 0` matters: without it Django prints its "N objects imported automatically"
 # notice to stdout, and the count comes back as two lines.
 STUCK=$(python manage.py shell -v 0 -c \
-    "from outreach.models import Campaign; \
+    "from apps.outreach.models import Campaign; \
      print(Campaign.objects.filter(phase__in=[$WORKING]).count())" \
     2>/dev/null | tail -1 || echo 0)
 if [ "${STUCK:-0}" != "0" ]; then

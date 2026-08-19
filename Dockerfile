@@ -6,9 +6,10 @@
 # job per campaign) is a per-process set. A second worker would let two Send
 # clicks start two jobs for the same campaign. Scale with threads, not workers.
 #
-# Python 3.12 rather than 3.14: the project needs 3.12 or newer and uses no syntax
-# beyond it, and 3.12-slim has prebuilt wheels for cryptography on both amd64 and
-# arm64, which keeps the build to seconds and the image without a compiler.
+# Python 3.12 rather than 3.14: the project needs 3.11 or newer (`requires-python`
+# in pyproject.toml) and uses no syntax beyond it, and 3.12-slim has prebuilt wheels
+# for cryptography on both amd64 and arm64, which keeps the build to seconds and the
+# image without a compiler.
 
 FROM python:3.12-slim
 
@@ -18,8 +19,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    DJANGO_SETTINGS_MODULE=leadmapper.settings \
+    DJANGO_SETTINGS_MODULE=config.settings.production \
     DJANGO_DATA_DIR=/data
+
+# The settings module is set above rather than left to `manage.py`, which defaults to
+# `config.settings.development`. An image-level ENV beats that setdefault, which is
+# what makes `docker compose exec web python manage.py migrate` -- and every cron job
+# built on it in DEPLOY.md section 12 -- run against the production settings without
+# anything else having to remember to say so.
+#
+# The other side of that: it beats the setdefault for a developer too, so
+# `docker-compose.override.yml.example` names the development module explicitly.
 
 # curl for the healthcheck; sqlite3 so the entrypoint can set WAL mode and so
 # `docker compose exec` can inspect or back up the database in place.
@@ -29,10 +39,13 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# Dependencies first, as their own layer: the requirements file changes far less
+# Dependencies first, as their own layer: the requirements files change far less
 # often than the code, so a code edit rebuilds in seconds.
-COPY requirements.txt ./
-RUN pip install -r requirements.txt "gunicorn>=23.0"
+#
+# `production.txt`, not `development.txt`: it pulls in `base.txt` and gunicorn and
+# nothing else. Linters and test tooling have no business in a served image.
+COPY requirements/ requirements/
+RUN pip install -r requirements/production.txt
 
 COPY . .
 
@@ -67,7 +80,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
       http://127.0.0.1:8000/api/session || exit 1
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["gunicorn", "leadmapper.wsgi:application", \
+CMD ["gunicorn", "config.wsgi:application", \
      "--bind", "0.0.0.0:8000", \
      "--workers", "1", \
      "--threads", "8", \

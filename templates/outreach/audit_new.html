@@ -1,0 +1,142 @@
+{% extends "shared/base.html" %}
+
+{% block title %}Audit a website · Lead Mapper{% endblock %}
+
+{% block content %}
+<main class="page-wrap page-narrow">
+
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1 class="page-title">
+        <svg class="icon icon-lg" style="color:var(--p-500)"><use href="#i-scan"/></svg>
+        Audit a website
+      </h1>
+      <p class="page-sub">
+        One website address. It is read, reviewed against what was actually
+        measured, and turned into a short email you read and send yourself —
+        nothing is sent automatically.
+      </p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-ghost" href="{% url 'outreach:audits' %}">
+        <svg class="icon"><use href="#i-history"/></svg> Past audits
+      </a>
+    </div>
+  </header>
+
+  {% if error %}
+    <p class="banner banner-err">
+      <svg class="icon"><use href="#i-x-circle"/></svg>
+      <span>{{ error }}</span>
+    </p>
+  {% endif %}
+
+  <section class="card card-lift">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-globe"/></svg> Website URL
+      </h2>
+    </div>
+
+    <form method="post" id="audit-form">
+      {% csrf_token %}
+      <div class="field">
+        <label class="label" for="url">
+          Website address <span class="req">required</span>
+        </label>
+        <span class="input-wrap">
+          <svg class="icon input-icon"><use href="#i-globe"/></svg>
+          <input type="text" class="input" id="url" name="url" autofocus
+                 value="{{ submitted }}" autocomplete="url" spellcheck="false"
+                 placeholder="https://examplebusiness.com">
+        </span>
+        <p class="hint">
+          No country, city or category needed — the address is the target. Type
+          just the domain if you like; <code>https://</code> is added for you.
+        </p>
+      </div>
+
+      <div class="toolbar">
+        <span class="spacer"></span>
+        <button type="submit" class="btn btn-primary btn-lg">
+          <svg class="icon"><use href="#i-scan"/></svg>
+          <span class="btn-label">Start audit</span>
+          <span class="spinner" aria-hidden="true"></span>
+        </button>
+      </div>
+    </form>
+  </section>
+
+  {% if not accounts %}
+    <p class="banner banner-warn">
+      <svg class="icon"><use href="#i-alert"/></svg>
+      <span>
+        You can audit a website without a mailbox — but sending the email needs
+        one. <a href="{% url 'outreach:settings' %}">Add a sending address</a>
+        when you are ready.
+      </span>
+    </p>
+  {% endif %}
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">
+        <svg class="icon"><use href="#i-shield"/></svg> What happens next
+      </h2>
+    </div>
+    <ol class="notes-list">
+      <li><b>The site is read.</b> Up to {{ limits.pages }} pages — home, about,
+        services, contact, pricing, FAQ where they exist — following the site's own
+        links, never leaving the domain, and never deeper than
+        {{ limits.depth }} levels.</li>
+      <li><b>Its rules are respected.</b> <code>robots.txt</code> is checked first,
+        requests are spaced out, and a site behind a login or a bot check is left
+        alone rather than worked around.</li>
+      <li><b>The findings come from the pages.</b> Every issue cites something
+        measured or quoted. Anything that could not be verified is kept separate and
+        never used in the email.</li>
+      <li><b>Contact details are read, not guessed.</b> Only addresses actually
+        published on the site, with the page each one came from.</li>
+      <li><b>You get a draft.</b> Around 100–120 words, built on the strongest one
+        to three findings. You edit it and press Send — the audit never sends
+        anything by itself.</li>
+    </ol>
+    <p class="hint">
+      Only public addresses can be audited: private networks, internal hostnames and
+      non-web ports are refused, including when a site tries to redirect there.
+    </p>
+  </section>
+
+  {% if recent %}
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">
+          <svg class="icon"><use href="#i-history"/></svg> Recent
+        </h2>
+        <div class="card-head-end">
+          <a class="btn btn-ghost btn-sm" href="{% url 'outreach:audits' %}">
+            All audits <svg class="icon icon-sm"><use href="#i-arrow-right"/></svg>
+          </a>
+        </div>
+      </div>
+      <ul class="tidy-list" role="list">
+        {% for job in recent %}
+          <li class="tidy-row">
+            <a class="cell-title" href="{% url 'outreach:audit_view' job.pk %}">
+              {{ job.site|default:job.submitted_url }}
+            </a>
+            <span class="pill {% if job.state == 'sent' %}pill-ok{% elif job.state == 'failed' %}pill-err{% elif job.state == 'ready_for_review' %}pill-brand{% endif %}">
+              {{ job.get_state_display }}
+            </span>
+            <span class="spacer"></span>
+            <time class="muted small" datetime="{{ job.created_at|date:'c' }}">
+              {{ job.created_at|date:"j M H:i" }}
+            </time>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+</main>
+{% endblock %}

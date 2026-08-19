@@ -20,14 +20,12 @@ silently if ignored.
 
 | Property | Consequence |
 | --- | --- |
-| **Background work runs in threads inside the web process.** `runner._running` is a per-process set, and a campaign's crawl → review → email job is a daemon thread spawned from the request that started it. | **Run exactly one Gunicorn worker.** With two, one Send click can land on worker A while a second lands on worker B, and both will start a job for the same campaign — the "one job per campaign" guarantee is per process, not per database. Use threads for concurrency instead. |
+| **Background work runs in threads inside the web process.** `apps/outreach/services/pipeline.py`'s `_running` is a per-process set, and a campaign's crawl → review → email job is a daemon thread spawned from the request that started it. | **Run exactly one Gunicorn worker.** With two, one Send click can land on worker A while a second lands on worker B, and both will start a job for the same campaign — the "one job per campaign" guarantee is per process, not per database. Use threads for concurrency instead. |
 | **The database is a single SQLite file** (`outreach.sqlite3`), written by a worker thread while requests read from it. | One worker (see above), WAL journal mode, and a backup that copies one file. No RDS needed, and nothing here benefits from one. |
 | **Saved AI keys are encrypted with a key derived from `DJANGO_SECRET_KEY`.** | If you copy an existing `outreach.sqlite3` to the server but generate a *new* secret key there, those saved keys cannot be decrypted. The application handles it gracefully — it falls back to the environment variables and says so — but you will need to add them again in Settings. Decide once, then keep the key stable. |
 | **Some requests make a synchronous AI call** — Test Connection, and the interactive Regenerate button. | Gunicorn's default 30-second timeout will kill them mid-thought. Use `--timeout 120`. |
 
 Everything else is a conventional Django deployment.
-
----
 
 ---
 
@@ -58,7 +56,7 @@ things — the AI provider (443), SMTP (**587**) and IMAP (**993**) — plus cra
 lead websites.
 
 > **Port 25 is throttled by AWS** on new accounts. This does not affect you:
-> Gmail and every provider in `outreach/sender.py` use 587 (STARTTLS) or 465,
+> Gmail and every provider in `apps/outreach/mail/` use 587 (STARTTLS) or 465,
 > neither of which is restricted. Do not request the port-25 limit to be lifted;
 > you do not need it.
 
@@ -311,10 +309,23 @@ Deploying an update then becomes `git pull` plus the steps in §13.
 sudo -u leadmapper python3.12 -m venv /opt/leadmapper/venv
 sudo -u leadmapper /opt/leadmapper/venv/bin/pip install --upgrade pip wheel
 sudo -u leadmapper /opt/leadmapper/venv/bin/pip install \
-     -r /opt/leadmapper/app/requirements.txt gunicorn
+     -r /opt/leadmapper/app/requirements/production.txt
 ```
 
-`requirements.txt` uses lower bounds, so a fresh install may pick up a newer
+There are three requirements files, and the one above is the right one for a
+server:
+
+| File | Contents | Use it for |
+| --- | --- | --- |
+| `requirements/base.txt` | the application: Django, requests, BeautifulSoup, cryptography, the provider SDKs | nothing directly — the other two include it |
+| `requirements/production.txt` | `base.txt` plus gunicorn | a server, and the Docker image |
+| `requirements/development.txt` | `base.txt` plus ruff and the tooling the suite and the linter need | a laptop |
+
+Installing `development.txt` on a server is not fatal, only untidy: it adds a linter
+to a machine that will never run it. The reverse is what bites — `ruff check .` and
+parts of the tooling are missing from a production install by design.
+
+`requirements/base.txt` uses lower bounds, so a fresh install may pick up a newer
 Django than the one this was tested against. The tested set is:
 
 ```
@@ -333,6 +344,77 @@ Settings without touching the server.
 ---
 
 ## 8. The environment file
+
+### Which settings module you are actually running
+
+The settings are three files — `config/settings/base.py` and a `development.py` and
+`production.py` that import it — and `DJANGO_SETTINGS_MODULE` chooses. It is worth
+knowing where that value comes from in each case, because a wrong answer is silent:
+the site comes up and serves, with `DEBUG = True` and `ALLOWED_HOSTS = ["*"]`.
+
+| How it is run | What decides | Module |
+| --- | --- | --- |
+| `manage.py` on a laptop | `manage.py` setdefault | development |
+| `manage.py` on a server, via the `bin/manage` wrapper in §12 | the wrapper exports it | production |
+| `gunicorn config.wsgi:application` with nothing set | `config/wsgi.py` setdefault | **production** |
+| `gunicorn` under the systemd unit in §10 | the unit's `Environment=` | production |
+| `docker compose up` | the image's `ENV` | production |
+| `docker compose exec web python manage.py …` | the image's `ENV`, which beats the setdefault | production |
+| `docker compose up` with the development override | the override's `environment:` | development |
+
+Two of those are deliberate and easy to get backwards:
+
+- **`config/wsgi.py` defaults to production, not development.** A WSGI server loading
+  it is a server taking requests from somebody, so the default fails closed —
+  `production.py` refuses to start without a real `DJANGO_SECRET_KEY`. `manage.py`
+  keeps the development default, because a fresh checkout should run with no
+  configuration at all.
+- **An image `ENV` beats `manage.py`'s setdefault.** That is what makes
+  `docker compose exec web python manage.py migrate` correct without anyone saying so,
+  and it is why `docker-compose.override.yml.example` has to name the development
+  module explicitly to get a local `runserver` with DEBUG on.
+
+The container prints the module it resolved on every start, so `docker compose logs web`
+answers the question directly.
+
+### Which database
+
+`DATABASE_URL` decides, and it is the only thing that can: Django connects to Postgres
+directly, so the connection string — which carries the database password — is what moves
+the application off SQLite. Unset, it uses one SQLite file in `DJANGO_DATA_DIR`.
+
+A staff account can also visit **Settings → Database**, which stores the Supabase URL
+and API keys, tests both the Postgres connection and those keys, and records which of
+the two databases to open.
+
+The account you make with `createsuperuser` in §9 has `is_staff` already. An account
+made through the sign-up form does not, and will not see the page at all — grant it with
+
+```bash
+sudo -u leadmapper /opt/leadmapper/bin/manage shell -c   "from django.contrib.auth import get_user_model as m;    u = m().objects.get(email__iexact='you@example.com'); u.is_staff = True;    u.save(update_fields=['is_staff'])"
+```
+
+`is_staff` is the whole grant needed; `is_superuser` would also unlock the Django admin.
+
+Three things about the page are worth knowing before you deploy:
+
+- **It changes nothing by itself.** With no choice recorded — which is every deployment
+  until somebody presses a button — `DATABASE_URL` is honoured exactly as it always was.
+  The selection lives in `database.json` in the data directory and only appears when
+  chosen.
+- **A choice applies on the next restart**, because `DATABASES` is read once at startup
+  and the campaign worker threads hold connections from it. After switching, restart the
+  service (`sudo systemctl restart leadmapper`, or `docker compose restart web`) and run
+  `migrate` if the target has no schema yet.
+- **It moves no data.** Use `manage.py db_transfer --dry-run` for that, and read
+  SUPABASE.md first.
+
+Recording a choice of *local* makes the application ignore `DATABASE_URL`. That is
+deliberate — otherwise the button would do nothing on any deployment that would want it —
+and it is worth knowing if a server ever comes up on SQLite with a `DATABASE_URL` set:
+check for `database.json` in the data directory.
+
+### The file itself
 
 ```bash
 sudo -u leadmapper cp /opt/leadmapper/app/.env.example /opt/leadmapper/app/.env
@@ -385,9 +467,15 @@ Three notes on that file:
   redirect loop.
 - **Never set `OUTREACH_BLOCK_SEND`** in production. It blocks SMTP *and* IMAP —
   it exists for the test suite.
-- The SMTP password is never written to the database either way. If you leave it
-  out of `.env`, it is typed in the browser and held only in the sending thread's
-  memory, which is why §11's HTTPS is not optional.
+- **A password typed into the send dialog** is never written to the database. If you
+  leave `OUTREACH_SMTP_PASSWORD` out of `.env`, it is typed in the browser and held
+  only in the sending thread's memory, which is why §11's HTTPS is not optional.
+- **A saved sending address** is the other route, and that one *is* stored: Fernet
+  ciphertext, with the key derived from `DJANGO_SECRET_KEY`. Only a masked hint ever
+  comes back out. Two consequences worth knowing before you rely on it: the secret
+  key must stay stable, or every saved password becomes undecryptable; and a backup
+  of the database is a backup of those credentials, so treat the backup files with
+  the same care as the mailbox itself.
 
 ---
 
@@ -445,7 +533,10 @@ User=leadmapper
 Group=leadmapper
 WorkingDirectory=/opt/leadmapper/app
 EnvironmentFile=/opt/leadmapper/app/.env
-ExecStart=/opt/leadmapper/venv/bin/gunicorn leadmapper.wsgi:application \
+# Explicit, though `config/wsgi.py` already defaults to it: this line is the
+# difference between DEBUG off and DEBUG on, and it should not be inferred.
+Environment=DJANGO_SETTINGS_MODULE=config.settings.production
+ExecStart=/opt/leadmapper/venv/bin/gunicorn config.wsgi:application \
           --workers 1 \
           --threads 8 \
           --timeout 120 \
@@ -576,8 +667,19 @@ It should print `System check identified no issues`.
 
 ## 12. Scheduled work
 
-Two things want a schedule. Neither of them sends anything — a follow-up still
-requires a click, by design.
+Five things want a schedule, and one of them does send: the **automation worker** is
+the only scheduled job in this application that opens SMTP, and it does so under the
+limits of the campaign that asked it to — its window, its daily target, its total
+target, and its mailbox's own provider cap.
+
+The other four send nothing. A follow-up still requires a click, and so does the email
+from a specific-website audit — both by design. The worker's job is to do the waiting and the writing
+so nobody has to keep a browser open for a 48-hour timer; it stops at *Ready to
+review*.
+
+Running it twice by accident is safe: the claim on each schedule is a conditional
+`UPDATE`, or an insert racing a unique constraint, so two workers produce one
+draft. An overlapping cron interval costs nothing but a little CPU.
 
 **Under Docker**, the environment comes from the container, so cron is
 straightforward — every command is `docker compose exec`:
@@ -590,6 +692,20 @@ crontab -e
 # Replies and bounces, every 30 minutes. -T because cron has no TTY.
 */30 * * * * cd /home/ubuntu/leadmapper && /usr/bin/docker compose exec -T web python manage.py check_replies --user you@example.com >> /var/log/leadmapper-replies.log 2>&1
 
+# Automation campaigns, every 5 minutes. Each pass checks every campaign's own
+# schedule, window and targets before it does anything, so running this often costs
+# almost nothing when nothing is due -- and means a campaign starts within five
+# minutes of its window opening rather than at the top of the hour.
+*/5 * * * * cd /home/ubuntu/leadmapper && /usr/bin/docker compose exec -T web python manage.py run_automation >> /var/log/leadmapper-automation.log 2>&1
+
+# Website audits somebody submitted, every 2 minutes. A submitted audit also
+# starts immediately in the web process; this is what picks one up after a restart,
+# and what does the work when there is more than one web worker.
+*/2 * * * * cd /home/ubuntu/leadmapper && /usr/bin/docker compose exec -T web python manage.py run_audits >> /var/log/leadmapper-audits.log 2>&1
+
+# Follow-ups that have come due, hourly. Drafts them and stops; nothing is sent.
+7 * * * * cd /home/ubuntu/leadmapper && /usr/bin/docker compose exec -T web python manage.py process_followups >> /var/log/leadmapper-followups.log 2>&1
+
 # Daily backup, into the data volume and then out to the host.
 15 3 * * * cd /home/ubuntu/leadmapper && /usr/bin/docker compose exec -T web sqlite3 /data/outreach.sqlite3 ".backup '/data/backup.sqlite3'" && /usr/bin/docker compose cp web:/data/backup.sqlite3 ./backups/outreach-$(date +\%F).sqlite3
 
@@ -599,8 +715,18 @@ crontab -e
 
 ```bash
 mkdir -p /home/ubuntu/leadmapper/backups
-sudo touch /var/log/leadmapper-replies.log && sudo chown ubuntu /var/log/leadmapper-replies.log
+sudo touch /var/log/leadmapper-replies.log /var/log/leadmapper-followups.log \
+     /var/log/leadmapper-automation.log /var/log/leadmapper-audits.log
+sudo chown ubuntu /var/log/leadmapper-replies.log \
+     /var/log/leadmapper-followups.log /var/log/leadmapper-automation.log \
+     /var/log/leadmapper-audits.log
 ```
+
+**Overlap is safe.** If a pass takes longer than five minutes, the next one starts
+alongside it and finds every campaign leased, every claimable lead claimed and every
+day slot accounted for. It does nothing and exits. That is asserted by tests, not
+assumed — but it is still worth keeping the interval above the time one pass takes, so
+the log stays readable.
 
 The rest of this section is the **manual route**. Skip to the trade-off table at
 the end, which applies to both.
@@ -620,9 +746,34 @@ set -euo pipefail
 set -a                                   # export everything the file defines
 source /opt/leadmapper/app/.env
 set +a
+
+# The production settings, named explicitly. `manage.py` defaults to
+# config.settings.development, which on a server is the wrong module: DEBUG on,
+# ALLOWED_HOSTS = ["*"], and non-Secure cookies. Set it here rather than trusting
+# .env so that every cron job below gets it whether or not somebody remembered to
+# add the line to the environment file.
+export DJANGO_SETTINGS_MODULE=config.settings.production
+
 cd /opt/leadmapper/app
 exec /opt/leadmapper/venv/bin/python manage.py "$@"
 ```
+
+Check it before you build cron on top of it — this prints the module actually in
+use, and it should say `production`:
+
+```bash
+sudo -u leadmapper /opt/leadmapper/bin/manage diffsettings --output unified \
+    | head -1
+sudo -u leadmapper /opt/leadmapper/bin/manage shell -v 0 -c \
+    "import os; print(os.environ['DJANGO_SETTINGS_MODULE'])"
+```
+
+> The settings modules are separate files (`config/settings/development.py` and
+> `config/settings/production.py`), and only the production one refuses to start
+> without a real `DJANGO_SECRET_KEY`. The development module will accept one from
+> the environment if it is there — so a command run under the wrong module still
+> decrypts saved AI credentials correctly — but it runs with `DEBUG = True`, which
+> on a server is a mistake worth catching here rather than in a traceback.
 
 Then:
 
@@ -635,6 +786,19 @@ sudo crontab -u leadmapper -e
 # once the database holds more than one account.
 */30 * * * * /opt/leadmapper/bin/manage check_replies --user you@example.com >> /var/log/leadmapper-replies.log 2>&1
 
+# Automation campaigns, every 5 minutes. Cheap when nothing is due: each pass
+# checks the campaign's status, window and targets before it does any work.
+*/5 * * * * /opt/leadmapper/bin/manage run_automation >> /var/log/leadmapper-automation.log 2>&1
+
+# Website audits somebody submitted, every 2 minutes. Sends nothing -- it crawls,
+# reviews, finds the contact details and drafts the email, then stops.
+*/2 * * * * /opt/leadmapper/bin/manage run_audits >> /var/log/leadmapper-audits.log 2>&1
+
+# Prepare follow-ups that have come due, hourly. It drafts and stops -- there is
+# no code path in it that opens SMTP. --limit keeps one run bounded so a backlog
+# is worked through over several rather than in one long burst.
+7 * * * * /opt/leadmapper/bin/manage process_followups --limit 50 >> /var/log/leadmapper-followups.log 2>&1
+
 # Back up the database daily. One file, so a copy is a backup -- but use
 # sqlite3 .backup rather than cp, which can catch a write in progress.
 15 3 * * * sqlite3 /opt/leadmapper/app/outreach.sqlite3 ".backup '/opt/leadmapper/backups/outreach-$(date +\%F).sqlite3'"
@@ -645,16 +809,120 @@ sudo crontab -u leadmapper -e
 
 ```bash
 sudo -u leadmapper mkdir -p /opt/leadmapper/backups /opt/leadmapper/bin
-sudo touch /var/log/leadmapper-replies.log
-sudo chown leadmapper:leadmapper /var/log/leadmapper-replies.log
+sudo touch /var/log/leadmapper-replies.log /var/log/leadmapper-followups.log \
+     /var/log/leadmapper-automation.log /var/log/leadmapper-audits.log
+sudo chown leadmapper:leadmapper /var/log/leadmapper-replies.log \
+     /var/log/leadmapper-followups.log /var/log/leadmapper-automation.log \
+     /var/log/leadmapper-audits.log
 ```
 
-Check it by hand first — it is read-only and safe to run:
+### The automation worker
+
+Two shapes, and the same work either way:
+
+```bash
+# Cron, as above. One pass, then exit.
+sudo -u leadmapper /opt/leadmapper/bin/manage run_automation
+
+# Or a supervised service, if you would rather not use cron.
+sudo -u leadmapper /opt/leadmapper/bin/manage run_automation --loop --interval 60
+```
+
+Cron is the recommendation, for the same reasons as everything else in this section: a
+process that exits cannot leak, cannot hold a connection open overnight, and is
+restarted by the next tick if it dies.
+
+For the `--loop` shape as a systemd unit — `/etc/systemd/system/leadmapper-automation.service`:
+
+```ini
+[Unit]
+Description=Lead Mapper automation worker
+After=network.target
+
+[Service]
+Type=simple
+User=leadmapper
+Group=leadmapper
+WorkingDirectory=/opt/leadmapper/app
+ExecStart=/opt/leadmapper/bin/manage run_automation --loop --interval 60
+Restart=always
+RestartSec=10
+# It finishes the lead in flight before stopping, so give it room.
+TimeoutStopSec=120
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl enable --now leadmapper-automation
+sudo journalctl -u leadmapper-automation -f
+```
+
+Use **one** of the two. Running the cron entry and the service together is safe — the
+leases and claims see to that — but it doubles the log for no benefit.
+
+Check it by hand first. `--dry-run` decides and reports without crawling, calling a
+provider or sending:
+
+```bash
+sudo -u leadmapper /opt/leadmapper/bin/manage run_automation --dry-run
+```
+
+### The audit worker
+
+`run_audits` runs the audits somebody submitted on the **Audit a website** page. It
+crawls, reviews, extracts contact details and drafts the email, and stops there — there
+is no code path in it that opens SMTP, and a test asserts that.
+
+```bash
+# Cron, as above. One pass, then exit.
+sudo -u leadmapper /opt/leadmapper/bin/manage run_audits
+
+# Or continuously.
+sudo -u leadmapper /opt/leadmapper/bin/manage run_audits --loop --interval 30
+```
+
+Submitting an audit also starts it immediately in the web process, so this is not what
+makes the feature work — it is what makes it survive a restart, and what does the work
+when several web workers are behind the proxy and the thread landed in the wrong one.
+Running it alongside those threads is safe: each job is claimed with a conditional
+`UPDATE`.
+
+**Security note, because this is the one feature that fetches a URL a user typed.**
+The crawler refuses loopback, private ranges, link-local (which is where cloud
+metadata endpoints live), internal hostnames and every port except 80 and 443 — and it
+re-checks on every redirect hop, because a redirect is a URL the *target* chose. Two
+things are worth doing at the infrastructure level anyway:
+
+- If this instance has an IAM role, keep it as narrow as it can be. The crawler cannot
+  reach `169.254.169.254`, and a role that grants little is still the better answer.
+- Egress rules that stop the application host reaching your own private subnets cost
+  nothing and are a second line where the first is code.
+
+An automation campaign needs three things the other jobs do not:
+
+| | Why |
+| --- | --- |
+| A **usable AI credential** | It writes every email. Without one, each lead fails and the campaign records why. |
+| A **sending address in Settings** | Not `OUTREACH_SMTP_PASSWORD`: the worker sends from a saved address, whose password is encrypted at rest. `.env` is for the manual send path. |
+| The campaign to be **active** | And inside its window. A paused campaign is skipped, with the reason recorded against it. |
+
+Check both by hand first. Each has a `--dry-run` that decides and reports without
+writing anything or calling an AI provider:
 
 ```bash
 sudo -u leadmapper /opt/leadmapper/bin/manage check_replies \
      --user you@example.com --dry-run
+sudo -u leadmapper /opt/leadmapper/bin/manage process_followups --dry-run
 ```
+
+The worker needs a usable AI credential — it writes the drafts — and it needs the
+campaign to be **active**: a paused campaign is skipped, with the reason recorded
+against the lead so the Follow-ups screen can say why nothing happened. It does
+*not* need the mailbox password, because it never opens SMTP.
 
 **Automated reply checking needs the mailbox password in `.env`**
 (`OUTREACH_SMTP_PASSWORD`), because nothing else can supply it at 3am. That is a
@@ -664,6 +932,8 @@ real trade-off, and it is yours to make:
 | --- | --- | --- |
 | Sending | no prompt | prompted each campaign |
 | Reply checking | automatic, on this schedule | the **Check inbox** button only |
+| Follow-up preparation | unaffected — it never opens SMTP | unaffected |
+| Follow-up sending | still a click, always | still a click, always |
 | If the box is compromised | the mailbox goes with it | it does not |
 
 If you leave it out, drop the `check_replies` line and use the button in the
@@ -681,7 +951,7 @@ to the backup line. Use a role rather than putting access keys on the instance.
 ```bash
 cd /opt/leadmapper/app
 sudo -u leadmapper git pull                    # or rsync again, per §6
-sudo -u leadmapper /opt/leadmapper/venv/bin/pip install -r requirements.txt
+sudo -u leadmapper /opt/leadmapper/venv/bin/pip install -r requirements/production.txt
 sudo -u leadmapper /opt/leadmapper/venv/bin/python manage.py migrate
 sudo -u leadmapper /opt/leadmapper/venv/bin/python manage.py collectstatic --noinput
 sudo systemctl restart leadmapper
