@@ -50,6 +50,24 @@
     </p>
   {% endif %}
 
+  {% if not can_send %}
+    {% comment %} The prerequisite, stated before anything is filled in. An unattended campaign
+       sends email, so it needs a mailbox that can send -- and with none configured the
+       "Send from" dropdown below is empty, which on its own only produces "This field
+       is required" after the form has been filled in. {% endcomment %}
+    <p class="banner banner-warn" style="margin-bottom:var(--sp-4)">
+      <svg class="icon"><use href="#i-alert"/></svg>
+      <span>
+        <strong>Add a sending address first.</strong> An unattended campaign sends
+        email from one of your own mailboxes, and none is set up yet — so this form
+        cannot be saved. Add one at
+        <a href="{% url 'outreach:settings' %}#email-accounts">Settings → Sending
+        addresses</a>: an address, its app password, and <strong>Test connection</strong>
+        to check it. Then come back here.
+      </span>
+    </p>
+  {% endif %}
+
   <form method="post" id="automation-form" novalidate>
     {% csrf_token %}
 
@@ -342,6 +360,20 @@
             </option>
           {% endfor %}
         </select>
+        {% if not accounts %}
+          <p class="field-error">
+            No sending address is configured, so there is nothing to choose.
+            <a href="{% url 'outreach:settings' %}#email-accounts">Add one in
+            Settings</a> — an address, its app password, and a connection test.
+          </p>
+        {% elif not can_send %}
+          <p class="field-error">
+            No configured address can send yet. Each one is either switched off, has
+            no stored password, or failed its last connection test —
+            <a href="{% url 'outreach:settings' %}#email-accounts">fix it in
+            Settings</a>.
+          </p>
+        {% endif %}
         <p class="hint">{{ form.email_account.help_text }}</p>
         {% for error in form.email_account.errors %}
           <p class="field-error">{{ error }}</p>

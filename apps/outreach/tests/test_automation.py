@@ -1431,7 +1431,7 @@ class ValidationGateTests(TestCase):
             "on it -- so somebody who has decided to call you has to go looking "
             "for a way to do it, and that is usually the moment they give up. "
             "Adding a visible call button near the top would give them somewhere "
-            "to go.\n\nWould you be open to a short call this week?\n\nSam",
+            "to go.\n\nWould you be open to a quick call this week?\n\nSam",
             "the homepage has no obvious way to get in touch", ["AUD-001"])
 
         self.assertTrue(process.validate(
@@ -2031,3 +2031,74 @@ class CompletionTests(TestCase):
 
         self.assertTrue(CampaignEvent.objects.filter(
             kind=CampaignEvent.Kind.COMPLETED).exists())
+
+
+class SendingAddressPrerequisiteTests(SignedIn):
+    """The new-plan form has to say that a sending address is needed.
+
+    Without one the "Send from" dropdown is empty, and submitting produces only
+    "This field is required" -- an error that names the field but not the fix, on a page
+    that cannot offer it. This was the reported symptom: a schedule set, nothing running,
+    and no plan actually created.
+    """
+
+    def page(self) -> str:
+        return self.client.get(reverse("outreach:automation_new")).content.decode()
+
+    def mailbox(self, **fields):
+        from apps.outreach.mail import accounts as mailaccounts
+
+        return mailaccounts.save_account(
+            self.user, name=fields.pop("name", "Sales"),
+            sender_name="Sam Rivers",
+            sender_email=fields.pop("sender_email", "sales@company.test"),
+            provider="gmail", password=fields.pop("password", "abcd efgh ijkl mnop"),
+            **fields)
+
+    def test_with_no_address_the_page_says_so_before_the_form(self):
+        body = self.page()
+
+        self.assertIn("Add a sending address first", body)
+        self.assertIn("No sending address is configured", body)
+        # And points at where to do it.
+        self.assertIn(reverse("outreach:settings"), body)
+
+    def test_with_a_usable_address_the_warning_is_gone(self):
+        self.mailbox()
+
+        body = self.page()
+
+        self.assertNotIn("Add a sending address first", body)
+        self.assertNotIn("No sending address is configured", body)
+        self.assertIn("sales@company.test", body)
+
+    def test_an_address_with_no_password_is_reported_as_unusable(self):
+        """Configured but not sendable -- a different problem, a different sentence."""
+        self.mailbox(password="")
+
+        body = self.page()
+
+        self.assertIn("No configured address can send yet", body)
+        self.assertNotIn("No sending address is configured", body)
+
+    def test_a_switched_off_address_is_reported_as_unusable(self):
+        self.mailbox(is_active=False)
+
+        self.assertIn("No configured address can send yet", self.page())
+
+    def test_submitting_without_an_address_creates_no_plan(self):
+        """The behaviour is unchanged -- it is the explanation that was missing."""
+        response = self.client.post(reverse("outreach:automation_new"), data={
+            "name": "Delft restaurants", "countries": "Netherlands",
+            "cities": "Delft", "categories": "Restaurants", "quality": "any",
+            "daily_target": "10", "total_target": "100",
+            "start_date": "2026-08-20", "start_time": "09:00", "end_time": "17:00",
+            "timezone_name": "Europe/Amsterdam", "template_key": "consultative",
+            "service_pitch": "We build fast websites with booking for restaurants.",
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(AutomationPlan.objects.count(), 0)
+        self.assertIn("email_account", response.context["form"].errors)
+        # And the page it comes back with explains what to do about it.
+        self.assertIn("Add a sending address first", response.content.decode())

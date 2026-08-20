@@ -672,3 +672,264 @@ class SendPathTests(AccountFactory):
 
         self.campaign.refresh_from_db()
         self.assertIn("can send", self.campaign.error)
+
+
+class EditTests(AccountFactory):
+    """Settings -> Sending addresses -> Edit.
+
+    The form is the same one that adds an address; an `id` in the payload is what turns a
+    create into an update. So the things worth testing are the two that could go wrong
+    quietly: that the form is filled from the *stored* values rather than the displayed
+    ones, and that leaving the password blank keeps the stored password instead of
+    clearing it.
+    """
+
+    def _get(self, route, *args):
+        return self.client.get(reverse(f"outreach:{route}", args=args))
+
+    def _post(self, route, *args, **payload):
+        return self.client.post(
+            reverse(f"outreach:{route}", args=args),
+            data=payload, content_type="application/json")
+
+    # --- loading the form ------------------------------------------------- #
+
+    def test_the_edit_endpoint_returns_every_editable_field(self):
+        account = self.account(
+            "Sales", "sales@company.test",
+            reply_to="replies@company.test", signature="Sam Rivers, Northline",
+            smtp_host="mail.company.test", smtp_port=587,
+            imap_host="imap.company.test", imap_port=993,
+            daily_limit=120, followup_max=3, followup_delays="2,5,9")
+
+        payload = self._get("account_edit", account.pk).json()["account"]
+
+        self.assertEqual(payload["id"], account.pk)
+        self.assertEqual(payload["name"], "Sales")
+        self.assertEqual(payload["sender_name"], "Sam Rivers")
+        self.assertEqual(payload["sender_email"], "sales@company.test")
+        self.assertEqual(payload["reply_to"], "replies@company.test")
+        self.assertEqual(payload["signature"], "Sam Rivers, Northline")
+        self.assertEqual(payload["provider"], "gmail")
+        self.assertEqual(payload["smtp_host"], "mail.company.test")
+        self.assertEqual(payload["smtp_port"], 587)
+        self.assertEqual(payload["imap_host"], "imap.company.test")
+        self.assertEqual(payload["imap_port"], 993)
+        self.assertEqual(payload["daily_limit"], 120)
+        self.assertEqual(payload["followup_max"], 3)
+        self.assertEqual(payload["followup_delays"], "2,5,9")
+        self.assertTrue(payload["is_active"])
+
+    def test_the_edit_endpoint_never_returns_a_password(self):
+        """The reason an empty password field can only mean unchanged."""
+        account = self.account("Sales", "sales@company.test")
+
+        response = self._get("account_edit", account.pk)
+        payload = response.json()["account"]
+
+        self.assertNotIn("abcd", response.content.decode())
+        self.assertNotIn("abcdefghijklmnop", response.content.decode())
+        self.assertNotIn("password", payload)
+        self.assertNotIn("secret", payload)
+        # Only the fact that one exists, and a hint.
+        self.assertTrue(payload["configured"])
+        self.assertTrue(payload["masked"].endswith("mnop"))
+
+    def test_it_reports_when_no_password_is_stored(self):
+        """So the form can demand one rather than offering to keep nothing."""
+        account = self.account("Sales", "sales@company.test", password="")
+
+        payload = self._get("account_edit", account.pk).json()["account"]
+
+        self.assertFalse(payload["configured"])
+        self.assertEqual(payload["masked"], "")
+
+    def test_the_stored_daily_limit_is_returned_not_the_effective_cap(self):
+        """A blank limit means use the provider preset.
+
+        `account_status` reports the effective cap, which for a blank limit is the
+        provider's own number. Filling an editable field with that would turn "use the
+        default" into a hard number the next time the form was saved.
+        """
+        account = self.account("Sales", "sales@company.test")   # no daily_limit
+
+        payload = self._get("account_edit", account.pk).json()["account"]
+
+        self.assertEqual(payload["daily_limit"], "")
+        self.assertEqual(mailaccounts.daily_cap(account),
+                         providers.PROVIDERS["gmail"].daily_cap)
+
+    def test_another_workspace_cannot_load_an_address(self):
+        other = OtherUser()
+        account = self.account("Theirs", "theirs@company.test", owner=other.user)
+
+        self.assertEqual(self._get("account_edit", account.pk).status_code, 404)
+
+    def test_the_edit_endpoint_refuses_a_post(self):
+        account = self.account("Sales", "sales@company.test")
+
+        self.assertEqual(self._post("account_edit", account.pk).status_code, 405)
+
+    # --- saving an update ------------------------------------------------- #
+
+    def test_an_update_changes_the_fields_and_makes_no_second_account(self):
+        account = self.account("Sales", "sales@company.test")
+
+        response = self._post(
+            "account_save", id=account.pk, name="Sales (EU)",
+            sender_name="Samantha Rivers", sender_email="sales@company.test",
+            provider="gmail", password="",
+            reply_to="eu@company.test", signature="Sam, EU",
+            daily_limit=90, followup_max=1, followup_delays="4,11")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(EmailAccount.objects.filter(owner=self.user).count(), 1)
+
+        account.refresh_from_db()
+        self.assertEqual(account.name, "Sales (EU)")
+        self.assertEqual(account.sender_name, "Samantha Rivers")
+        self.assertEqual(account.reply_to, "eu@company.test")
+        self.assertEqual(account.signature, "Sam, EU")
+        self.assertEqual(account.daily_limit, 90)
+        self.assertEqual(account.followup_max, 1)
+        self.assertEqual(account.followup_delays, "4,11")
+
+    def test_an_empty_password_on_an_update_keeps_the_stored_one(self):
+        """The rule the whole form design rests on."""
+        account = self.account("Sales", "sales@company.test")
+        before = account.secret
+        self.assertTrue(before)
+
+        self._post("account_save", id=account.pk, name="Sales",
+                   sender_name="Sam Rivers", sender_email="sales@company.test",
+                   provider="gmail", password="")
+
+        account.refresh_from_db()
+        self.assertEqual(account.secret, before)
+        self.assertTrue(account.configured)
+        self.assertTrue(account.hint.endswith("mnop"))
+
+    def test_a_new_password_on_an_update_replaces_the_stored_one(self):
+        account = self.account("Sales", "sales@company.test")
+        before = account.secret
+
+        self._post("account_save", id=account.pk, name="Sales",
+                   sender_name="Sam Rivers", sender_email="sales@company.test",
+                   provider="gmail", password="zzzz yyyy xxxx wwww")
+
+        account.refresh_from_db()
+        self.assertNotEqual(account.secret, before)
+        self.assertTrue(account.configured)
+        self.assertTrue(account.hint.endswith("wwww"))
+        # Still encrypted at rest, and the spaces a provider shows are stripped.
+        self.assertNotIn("zzzz", account.secret)
+        self.assertEqual(mailaccounts.decrypt(account.secret), "zzzzyyyyxxxxwwww")
+
+    def test_updating_returns_no_password(self):
+        account = self.account("Sales", "sales@company.test")
+
+        response = self._post(
+            "account_save", id=account.pk, name="Sales",
+            sender_name="Sam Rivers", sender_email="sales@company.test",
+            provider="gmail", password="zzzz yyyy xxxx wwww")
+
+        body = response.content.decode()
+        self.assertNotIn("zzzz", body)
+        self.assertNotIn("zzzzyyyyxxxxwwww", body)
+
+    def test_another_workspace_cannot_update_an_address(self):
+        other = OtherUser()
+        account = self.account("Theirs", "theirs@company.test", owner=other.user)
+
+        response = self._post(
+            "account_save", id=account.pk, name="Hijacked",
+            sender_name="Sam", sender_email="theirs@company.test",
+            provider="gmail", password="")
+
+        self.assertEqual(response.status_code, 404)
+        account.refresh_from_db()
+        self.assertEqual(account.name, "Theirs")
+
+    def test_an_update_cannot_set_a_login_that_differs_from_the_sender(self):
+        """The anti-spoofing rule holds on an update, not only on a create."""
+        account = self.account("Sales", "sales@company.test")
+
+        response = self._post(
+            "account_save", id=account.pk, name="Sales",
+            sender_name="Sam Rivers", sender_email="sales@company.test",
+            provider="gmail", password="", username="someone@else.test")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("spoofing", response.json()["error"])
+
+    def test_an_update_keeps_the_sent_history(self):
+        """Editing an address is not replacing it."""
+        account = self.account("Sales", "sales@company.test")
+        campaign = make_campaign()
+        SentLead.objects.create(
+            owner=self.user, business_name="Bella", email="ciao@bella.example",
+            campaign=campaign, sender_account=account,
+            sender_email=account.sender_email, status=SentLead.Status.SENT)
+
+        self._post("account_save", id=account.pk, name="Renamed",
+                   sender_name="Sam Rivers", sender_email="sales@company.test",
+                   provider="gmail", password="")
+
+        account.refresh_from_db()
+        self.assertEqual(account.name, "Renamed")
+        self.assertEqual(SentLead.objects.filter(sender_account=account).count(), 1)
+
+    def test_an_active_address_stays_active_across_an_update(self):
+        """The case in the request: editing the address that is currently sending."""
+        account = self.account("Sales", "sales@company.test")
+        self.assertTrue(account.is_active)
+
+        self._post("account_save", id=account.pk, name="Sales",
+                   sender_name="Sam Rivers", sender_email="sales@company.test",
+                   provider="gmail", password="", is_active=True)
+
+        account.refresh_from_db()
+        self.assertTrue(account.is_active)
+        self.assertTrue(account.sendable)
+
+
+class EditFormMarkupTests(AccountFactory):
+    """The page has to offer the button and the fields the JavaScript drives."""
+
+    def page(self) -> str:
+        return self.client.get(reverse("outreach:settings")).content.decode()
+
+    def test_each_card_offers_an_edit_button(self):
+        self.account("Sales", "sales@company.test")
+
+        self.assertIn("mailbox-edit", self.page())
+
+    def test_the_form_carries_a_hidden_id_and_the_edit_chrome(self):
+        body = self.page()
+
+        for needed in ('id="mb-id"', 'id="mailbox-cancel"',
+                       'id="mailbox-edit-note"', 'id="mailbox-form-title"',
+                       'id="mailbox-password-kept"', 'id="mailbox-password-mask"'):
+            self.assertIn(needed, body, f"the form is missing {needed}")
+
+    def test_the_form_has_an_input_for_every_editable_field(self):
+        body = self.page()
+
+        for name in ("name", "sender_name", "sender_email", "reply_to", "signature",
+                     "provider", "password", "smtp_host", "smtp_port", "imap_host",
+                     "imap_port", "daily_limit", "followup_max", "followup_delays",
+                     "is_active"):
+            self.assertIn(f'name="{name}"', body, f"no input for {name}")
+
+    def test_the_page_carries_the_edit_route_for_the_javascript(self):
+        self.assertIn("data-edit-url", self.page())
+
+    def test_the_page_never_renders_a_stored_password(self):
+        self.account("Sales", "sales@company.test")
+        body = self.page()
+
+        self.assertNotIn("abcd", body)
+        self.assertNotIn("abcdefghijklmnop", body)
+        # The password input is always empty, on a page that has an account with one.
+        field = body.split('id="mb-password"', 1)[1].split(">", 1)[0]
+        self.assertNotIn("value=", field)

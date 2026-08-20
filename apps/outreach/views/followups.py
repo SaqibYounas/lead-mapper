@@ -84,7 +84,6 @@ def followups(request: HttpRequest) -> HttpResponse:
             owner=request.user).exclude(sender_email="")[:50],
         "reasons": followup_rules.REASONS,
         "has_smtp_password_env": bool(os.environ.get("OUTREACH_SMTP_PASSWORD")),
-        "reply_line": compose.REPLY_LINE,
     })
 @require_POST
 def check_inbox(request: HttpRequest) -> JsonResponse:

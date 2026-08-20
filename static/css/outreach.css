@@ -22,7 +22,7 @@
   flex-wrap: wrap;
 }
 
-.phase-main { flex: 1; min-width: 220px; }
+.phase-main { flex: 1; min-width: min(220px, 100%); }
 
 .phase-name {
   display: flex;
@@ -268,7 +268,7 @@
   flex-wrap: wrap;
 }
 
-.draft-id { flex: 1; min-width: 200px; }
+.draft-id { flex: 1; min-width: min(200px, 100%); }
 
 .draft-name {
   display: flex;
@@ -607,7 +607,7 @@
   gap: var(--sp-3);
 }
 
-.stall span { flex: 1; min-width: 200px; }
+.stall span { flex: 1; min-width: min(200px, 100%); }
 .stall .btn { flex: none; }
 
 /* --- do-not-contact list ------------------------------------------------- */
@@ -632,7 +632,7 @@
 
 .settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: var(--sp-4);
 }
 
@@ -780,7 +780,7 @@
   gap: 6px;
   margin: 0;
   flex: 1;
-  min-width: 240px;
+  min-width: min(240px, 100%);
   font-size: 13px;
 }
 
@@ -839,7 +839,7 @@
 
 .cred-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: var(--sp-4);
   margin-top: var(--sp-4);
 }
@@ -1598,7 +1598,7 @@
    -------------------------------------------------------------------------- */
 .mailbox-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: var(--sp-4);
   margin-top: var(--sp-4);
 }
@@ -1871,6 +1871,13 @@
   color: var(--ink-3);
   padding: var(--sp-4) var(--sp-2);
   max-width: 70ch;
+}
+
+@media (max-width: 767px) {
+  /* Label above value rather than beside it. The label is `flex: none` at 118px, so
+     side-by-side leaves a URL about 130px to wrap into on a 320px screen. */
+  .finding-meta > div { flex-direction: column; gap: 0; }
+  .finding-meta dt { width: auto; }
 }
 
 @media (max-width: 620px) {

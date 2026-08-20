@@ -952,7 +952,7 @@ python manage.py test apps.auditing.tests.test_safeurl      # the SSRF refusals
 Tests live beside what they test, so the path to a test module is the path to its
 subject. The exception is the top-level `tests/`: `integration/` reads settings the way
 a deployment reads them, and `e2e/` holds the one test that touches a real website —
-opt-in, and skipped without `OUTREACH_LIVE_TESTS=1` and a network.
+opt-in, and skipped without `LIVE_WEB_TESTS=1` and a network.
 
 - **1,642 tests**, about two minutes.
 - **Nothing leaves the machine.** `OUTREACH_BLOCK_SEND` is forced on under

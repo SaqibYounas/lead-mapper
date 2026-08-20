@@ -6,8 +6,8 @@ is its own module -- every rule about what an outgoing email contains can be tes
 without a mail server, and the rules are worth testing.
 
 `build_message` is the single funnel every outgoing email passes through, which is why
-the reply invitation, the unsubscribe header and the threading headers are added here
-rather than by each caller. Its `From` header is built from the authenticated address
+the unsubscribe header and the threading headers are added here rather than by
+each caller. Nothing is appended to the body. Its `From` header is built from the authenticated address
 and there is no parameter that could change that.
 """
 
@@ -16,32 +16,25 @@ from __future__ import annotations
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
-#: Appended to every outgoing email. Kept here rather than in the AI prompt so
-#: it cannot be dropped by a model, an edit or a regeneration -- and so there is
-#: one place to change the wording.
-REPLY_LINE = ("If you're interested, simply reply to this email and our team "
-              "will get back to you within 24 hours.")
+
+# There is no standing reply invitation, deliberately.
+#
+# A line reading "If you're interested, simply reply to this email and our team will get
+# back to you within 24 hours." used to be appended to every message here. It was
+# removed: on a personal first contact it reads as a template, it promises a response
+# time nobody agreed to, and it says "our team" in an email signed by one person. The
+# message already closes with the sender's name, from a mailbox the recipient can reply
+# to -- that is the invitation.
+#
+# The opt-out is unaffected. That is the `List-Unsubscribe` header in `build_message`
+# plus `inbox.asks_to_unsubscribe` acting on a reply, and neither ever depended on this.
 def _flat(value: str) -> str:
     """Whitespace-insensitive, case-insensitive form, for containment checks."""
     return " ".join((value or "").split()).casefold()
-def with_reply_line(body: str) -> str:
-    """Append the standing reply invitation, exactly once.
-
-    Idempotent on purpose: a user who moves the line into the middle of the body
-    while editing keeps it where they put it instead of getting a second copy at
-    the end. The comparison ignores wrapping and case, so a re-flowed copy still
-    counts as present.
-    """
-    text = (body or "").rstrip()
-    if _flat(REPLY_LINE) in _flat(text):
-        return text + "\n"
-    if not text:
-        return REPLY_LINE + "\n"
-    return f"{text}\n\n{REPLY_LINE}\n"
 def with_signature(body: str, signature: str) -> str:
     """Append an email account's signature, exactly once.
 
-    Idempotent like `with_reply_line`, and for the same reason: a user who has
+    Idempotent: a user who has
     already worked the signature into the body while editing keeps it where they
     put it rather than getting a second copy underneath.
 
@@ -99,6 +92,27 @@ def build_message(*, sender_name: str, sender_email: str, to_email: str,
 
     # Cold outreach should always offer a way out.
     message["List-Unsubscribe"] = f"<mailto:{sender_email}?subject=unsubscribe>"
-    message["Auto-Submitted"] = "auto-generated"
-    message.set_content(with_reply_line(body))
+
+    # No `Auto-Submitted` header, deliberately.
+    #
+    # It used to be set to `auto-generated` here, on the reasoning that the message is
+    # assembled by a program. That reading is wrong for this application, and the header
+    # was doing real harm:
+    #
+    #   * RFC 3834 defines `Auto-Submitted: auto-generated` for messages a *responder*
+    #     produces -- vacation replies, bounces, notifications. Its purpose is to stop
+    #     mail loops between two automatons. These emails are not that: each one is a
+    #     first contact addressed to a person, sent from a mailbox that person can reply
+    #     to, and the reply is read by a human.
+    #   * Some receiving systems treat the header as "do not reply to this" and suppress
+    #     auto-replies, and some filters weigh it as a bulk-mail signal. Both are the
+    #     opposite of what a personal cold email wants.
+    #
+    # Nothing in this project reads it -- reply matching uses `Message-ID`, and
+    # unsubscribe handling uses `List-Unsubscribe` plus the reply text -- so it was
+    # costing deliverability and buying nothing. `test_mail.py` asserts it stays absent
+    # so it does not come back on the same faulty reasoning.
+    # The body as written and approved. Nothing is appended to it -- see the
+    # note at the top of this module.
+    message.set_content(body)
     return message

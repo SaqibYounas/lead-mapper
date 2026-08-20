@@ -121,7 +121,24 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  /*
+   * Both axes, named explicitly.
+   *
+   * `overflow-x: clip` on its own is a bug: per CSS Overflow 3, when one axis is `clip`
+   * and the other is `visible`, the `visible` one computes to `hidden`. That made the
+   * root a scroll container, which breaks `position: sticky` on the topbar and stops the
+   * document scrolling -- and the leads page, the only one with a full-height flex
+   * layout, was where it showed.
+   *
+   * `clip` rather than `hidden` on the x axis for the original reason: it contains a
+   * stray overflowing child without creating a scroll container. Nothing is set on
+   * `body`, which is a flex column at `height: 100%`.
+   */
+  overflow-x: clip;
+  overflow-y: auto;
+}
 
 html, body { height: 100%; margin: 0; }
 
@@ -1107,7 +1124,25 @@ a:hover { color: var(--p-700); }
 .sidebar::-webkit-scrollbar { width: 9px; }
 .sidebar::-webkit-scrollbar-thumb { background: var(--n-300); border-radius: var(--r-full); border: 3px solid transparent; background-clip: content-box; }
 
-.map-wrap { position: relative; flex: 1; min-width: 0; }
+.map-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  /*
+   * Contains the map's z-indexes.
+   *
+   * Leaflet stacks its own layers up to `z-index: 1000` (the control corners), and
+   * `.pin.is-active` below is 1000 too. The topbar is 900, and `#map` is
+   * `position: absolute; z-index: auto`, so it creates no stacking context -- every one
+   * of those layers was painting in the root context, above the header, which is why
+   * the navigation stopped taking clicks once a map was on screen.
+   *
+   * `isolation: isolate` makes this element a stacking context, so everything inside
+   * the map is stacked relative to it. Better than renumbering Leaflet's scale: it holds
+   * for whatever Leaflet does internally, including after an upgrade.
+   */
+  isolation: isolate;
+}
 
 #map {
   position: absolute;
@@ -1785,4 +1820,350 @@ a:hover { color: var(--p-700); }
   .pager-size { margin-left: 0; }
   /* Previous/Next are enough on a narrow screen; the numbers wrap badly. */
   .pager-pages { display: none; }
+}
+
+/* ==========================================================================
+   Responsive: the drawer, and the rules that keep a page inside its viewport
+   ==========================================================================
+
+   Appended rather than woven in, so the desktop layout above is untouched. Every
+   rule here is either inside a `max-width` query or is a safety property that
+   changes nothing at desktop width.
+
+   Breakpoints, matching the brief:
+
+     <= 767px    phone      drawer nav, one column, stacked cards
+     768-1023px  tablet     drawer nav, two columns where there is room
+     >= 1024px   desktop    the existing header row, unchanged
+
+   The drawer takes over at 1023px rather than at the old 860px because eight
+   icon-only links plus a brand and an account block do not fit a 768px tablet
+   without crowding -- and "fits, badly" was the state this replaces.
+   -------------------------------------------------------------------------- */
+
+/* --------------------------------------------------------------------------
+   No page-level horizontal overflow, ever
+
+   `clip` rather than `hidden`: `hidden` on a scroll container makes
+   `position: sticky` stop working, and the topbar is sticky. `clip` contains the
+   overflow without creating a scroll container, so the header still sticks.
+
+   This is a backstop, not a licence. A component that overflows is still a bug --
+   this only stops one bad child dragging a horizontal scrollbar onto every page.
+   -------------------------------------------------------------------------- */
+
+
+/*
+ * The single most common cause of a grid or flex child overflowing: a minimum
+ * content size larger than the track. A long email address, an unbroken URL or a
+ * wide table inside a `1fr` column refuses to shrink below its content, and the
+ * track grows past the container.
+ *
+ * `min-width: 0` on flex children and `min-width: 0` via `minmax(0, ...)` on grid
+ * tracks is the fix. Applied to the layout primitives this project actually uses.
+ */
+.page-wrap,
+.settings-grid,
+.card,
+.card > *,
+.field,
+.field-row,
+.provider-row-main,
+.mailbox-card,
+.cred-card {
+  min-width: 0;
+}
+
+/*
+ * Long unbreakable strings. Email addresses, domains, URLs and ids are the four
+ * that appear all over this application and none of them contain spaces, so the
+ * browser has nowhere to wrap them.
+ *
+ * `overflow-wrap: anywhere` breaks them only when they would otherwise overflow,
+ * which is what makes it safe to apply broadly -- ordinary prose is unaffected.
+ */
+.mono,
+.kv dd,
+.finding-meta dd,
+.email-auto,
+.provider-row-sub,
+.mailbox-name,
+.cred-name,
+.hint,
+.banner span,
+.table td,
+.pill {
+  overflow-wrap: anywhere;
+}
+
+/* Tables keep their own scroll container and do NOT break words: a table cell that
+   wraps a URL across four lines is worse than one you scroll to. */
+.table-scroll .table td { overflow-wrap: normal; }
+
+/* --------------------------------------------------------------------------
+   Card grids that were wider than a phone
+
+   Every `repeat(auto-fit, minmax(Npx, 1fr))` in this project had a fixed minimum
+   -- 260px to 340px. On a 320px viewport the content box is about 296px, so a
+   320px track overflowed and a 340px one overflowed badly.
+
+   `min(Npx, 100%)` keeps the desktop behaviour exactly and collapses the track to
+   the container when the container is the smaller of the two. One property, no
+   media query, no change above the breakpoint.
+   -------------------------------------------------------------------------- */
+/* Fixed at source in `outreach.css`, not overridden here: that file loads *after*
+   this one, so an override in this file would never have applied. Each track that
+   was wider than a phone now reads `minmax(min(Npx, 100%), 1fr)`, which keeps the
+   desktop behaviour and lets the track collapse when the container is narrower.
+   `.stats` was already 132px and fits a 320px screen two-up, so it is untouched. */
+
+/* --------------------------------------------------------------------------
+   The drawer
+   -------------------------------------------------------------------------- */
+
+/* Hidden at desktop width. The button exists in the DOM at every width so the
+   markup is identical for every device; CSS decides whether it is shown. */
+.nav-toggle,
+.nav-head {
+  display: none;
+}
+
+.nav-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 940;
+  background: rgba(20, 25, 48, .44);
+  backdrop-filter: blur(2px);
+  border: 0;
+  animation: fade-in var(--t) var(--ease);
+}
+
+@media (max-width: 1023px) {
+  .nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    /* 44px: the smallest target that is comfortable with a thumb. Anything
+       smaller is a tap people miss, and missing the menu button is the worst
+       one to miss because there is no other way to navigate. */
+    width: 44px;
+    height: 44px;
+    flex: none;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+
+  .nav-toggle:hover { background: var(--n-50); }
+  .nav-toggle:active { transform: scale(.96); }
+
+  /* The drawer itself. Off-canvas by transform rather than by `display`, so it
+     slides, and so a keyboard cannot tab into it while it is closed -- that is
+     what `visibility` below is for. */
+  .topnav {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 950;
+    /* Never the whole screen: the page behind stays visible, which is what makes
+       tapping outside an obvious way to dismiss it. */
+    width: min(300px, 86vw);
+    margin-left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: var(--sp-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: var(--sh-5);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform var(--t-slow) var(--ease-out),
+                visibility 0s linear var(--t-slow);
+  }
+
+  body.nav-open .topnav {
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform var(--t-slow) var(--ease-out), visibility 0s;
+  }
+
+  .nav-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    padding: var(--sp-2) var(--sp-2) var(--sp-3);
+    margin-bottom: var(--sp-2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .nav-head-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--ink-4);
+  }
+
+  .nav-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--ink-3);
+    cursor: pointer;
+  }
+
+  .nav-close:hover { background: var(--n-50); color: var(--ink); }
+
+  /* In the drawer the links are rows, and the labels come back -- the icon-only
+     treatment this replaces was unreadable and, at eight links, overflowed. */
+  .navlink {
+    width: 100%;
+    justify-content: flex-start;
+    gap: var(--sp-3);
+    /* 44px of height, from padding, for the same reason as the toggle. */
+    padding: 12px 14px;
+    font-size: 14.5px;
+    border-radius: var(--r-sm);
+  }
+
+  .navlink span { display: inline; }
+
+  /* The account block moves to the end of the drawer, so signing out is not a
+     14px target wedged into the header beside everything else. */
+  .account {
+    margin-left: auto;
+    padding-left: 0;
+  }
+
+  .account-who { display: none; }
+
+  .topbar {
+    gap: var(--sp-3);
+    padding: 0 var(--sp-3);
+    /* No `backdrop-filter` while the drawer exists.
+     *
+     * A `filter` or `backdrop-filter` on an ancestor makes that ancestor the
+     * containing block for `position: fixed` descendants -- so the drawer's
+     * `top: 0; bottom: 0` resolved against this 60px header rather than the
+     * viewport, and the menu opened as a 60px sliver with the links scrolled out
+     * of sight. The topbar is `sticky`, not `fixed`, so the filter was decoration
+     * and this costs nothing but the frosting on a phone. */
+    backdrop-filter: none;
+    background: var(--surface);
+  }
+
+  .brand-sub { display: none; }
+}
+
+@media (max-width: 767px) {
+  /* One column everywhere on a phone. `auto-fit` with a `min()` already collapses
+     most grids, but the ones with an explicit two-column rule need telling. */
+  .settings-grid,
+  .intel-grid,
+  .send-grid,
+  .field-row,
+  .cred-grid,
+  .queue-grid,
+  .mailbox-grid,
+  .progress-pair,
+  .account-picker,
+  .sup-form {
+    grid-template-columns: 1fr;
+  }
+
+  /* Full-width controls. A half-width select on a 320px screen is a 140px select. */
+  .input,
+  .select,
+  .textarea,
+  .field .btn {
+    width: 100%;
+  }
+
+  /* 16px on inputs stops iOS Safari zooming the page when a field takes focus --
+     which, once zoomed, is itself a horizontal-overflow bug. */
+  .input,
+  .select,
+  .textarea {
+    font-size: 16px;
+  }
+
+  /* Button rows wrap instead of overflowing, and each button stays tappable. */
+  .cred-actions,
+  .mailbox-actions,
+  .page-head-actions,
+  .filter-row {
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+
+  .btn { min-height: 40px; }
+  .btn-sm { min-height: 36px; }
+
+  /* The page header stacks: a title and a row of actions do not share 320px. */
+  .page-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-3);
+  }
+
+  .page-wrap { padding: var(--sp-4) var(--sp-3) var(--sp-8); }
+
+  /* A modal at 320px wants the width, and its buttons want to stack. */
+  .modal-root { padding: var(--sp-3); }
+  .modal { width: 100%; max-height: 92vh; }
+  .modal-foot { flex-direction: column-reverse; align-items: stretch; }
+  .modal-foot .btn { width: 100%; }
+
+  /* Dropdowns and the combobox list stay inside the viewport. */
+  .combo-list { max-width: calc(100vw - var(--sp-6)); }
+
+  /* Definition lists become two stacked lines rather than two cramped columns. */
+  .kv { grid-template-columns: 1fr; gap: 2px var(--sp-3); }
+  .kv dt { margin-top: var(--sp-2); }
+}
+
+/* A phone in landscape, or any short window: the drawer must still scroll. */
+@media (max-height: 480px) and (max-width: 1023px) {
+  .topnav { padding-top: var(--sp-2); padding-bottom: var(--sp-2); }
+  .navlink { padding: 9px 14px; }
+}
+
+/*
+ * Touch devices: nothing may depend on hover.
+ *
+ * `hover: none` is the honest test -- a phone reports it, a laptop with a
+ * touchscreen does not, and a laptop should keep its hover affordances.
+ */
+@media (hover: none) {
+  /* Anything that only appeared on hover is always visible on a touch device. */
+  .mailbox-actions,
+  .cred-actions {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  /* No sticky :hover paint left behind after a tap. */
+  .btn:hover,
+  .navlink:hover,
+  .nav-toggle:hover { background: inherit; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topnav { transition: none; }
+  .nav-scrim { animation: none; }
 }

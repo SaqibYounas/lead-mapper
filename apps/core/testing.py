@@ -98,7 +98,6 @@ Overall there are a few straightforward changes that could make the site clearer
 for visitors and make the next step more obvious.
 
 If you are open to it, I would be happy to walk you through what I found and how I \
-would approach fixing it on a quick 15-minute call. Would you be open to a short \
-call this week?
+would approach fixing it. Would you be open to a quick call this week?
 
 Sam Rivers"""

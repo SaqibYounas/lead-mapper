@@ -394,13 +394,33 @@ class SpecificityGuardTests(TestCase):
         self.assertEqual(problem, "")
 
     def test_ordinary_numbers_are_not_measurements(self):
-        """A 15-minute call and 20 years in business are not metrics."""
-        for body in ("Would a 15-minute call next week suit you?",
-                     "You have been serving Delft for 20 years.",
-                     "I can send over 3 examples if that helps."):
+        """20 years in business and 3 examples are not metrics.
+
+        `specificity_problem` is about measurements leaking out of the audit trail, so a
+        number that is not a measurement must not trip it. A number of *minutes* is also
+        not a measurement and is not caught here -- it is refused for a different reason,
+        by `call_duration_problem`, and the test below keeps the two apart.
+        """
+        for body in ("You have been serving Delft for 20 years.",
+                     "I can send over 3 examples if that helps.",
+                     "Your menu page lists 12 dishes."):
             with self.subTest(body=body[:28]):
                 self.assertEqual(
                     ai.specificity_problem(self._email(body), self.FINDINGS), "")
+
+    def test_a_call_duration_is_refused_but_not_as_a_measurement(self):
+        """Two different objections, kept separate.
+
+        Naming a length for the call is a sales-tactic problem, not an invented-metric
+        problem. Folding it into the metric check would have made the metric check's
+        numeric patterns wide enough to catch "20 years" as well.
+        """
+        body = "Would a 15-minute call next week suit you?"
+
+        self.assertEqual(
+            ai.specificity_problem(self._email(body), self.FINDINGS), "")
+        self.assertIn("do not name a length",
+                      ai.call_duration_problem(self._email(body)))
 
     def test_reporting_nothing_while_holding_findings_is_caught(self):
         problem = ai.specificity_problem(

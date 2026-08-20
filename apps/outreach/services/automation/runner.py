@@ -304,18 +304,36 @@ def run_plan(plan: AutomationPlan, *, who: str = "", limit: int = PASS_LIMIT,
     and a pass that ends is a pass that can notice a Pause, a redeployment or a
     changed configuration.
     """
+    from apps.outreach.models import WorkerRun
+
     who = who or worker_id()
     report = Report(plan_id=plan.pk, campaign=plan.name)
 
     if not claim(plan, who):
+        # Losing the claim is the ordinary case when two passes overlap, not a failure,
+        # so it is deliberately not recorded as a run: a status panel counting these
+        # would report a worker failing every five minutes when it is working correctly.
         report.stopped_because = "Another worker is running this campaign."
         report.notes.append(report.stopped_because)
         return report
 
+    # Recorded here rather than in the command, so a pass started from a thread or a
+    # `--loop` shows up on the Follow-Ups page's worker panel too.
+    run = WorkerRun.begin(WorkerRun.Job.AUTOMATION, owner=plan.owner, worker=who,
+                          dry_run=dry_run)
     try:
-        return _work(plan, report, limit=limit, dry_run=dry_run)
+        result = _work(plan, report, limit=limit, dry_run=dry_run)
+    except Exception as exc:                      # noqa: BLE001 - recorded, then re-raised
+        run.finish(ok=False, detail=f"{type(exc).__name__}: {exc}")
+        raise
     finally:
         release(plan)
+
+    run.finish(ok=True,
+               considered=result.sent + result.skipped + result.failed,
+               succeeded=result.sent, skipped=result.skipped,
+               failed=result.failed, detail=result.stopped_because or "")
+    return result
 
 
 def _work(plan: AutomationPlan, report: Report, *, limit: int,

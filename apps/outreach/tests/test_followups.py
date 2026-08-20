@@ -173,11 +173,15 @@ class UnsubscribeDetectionTests(SignedIn):
         self.assertEqual(self._state("Sounds interesting, tell me more."),
                          ReplyState.REPLIED)
 
-    def test_our_own_quoted_footer_does_not_read_as_a_request(self):
-        """The footer says "reply to this email"; the word "unsubscribe" is in
-        the List-Unsubscribe header, and a quoted copy must not trigger this."""
+    def test_a_quoted_footer_does_not_read_as_a_request(self):
+        """A quoted line about unsubscribing is not somebody unsubscribing.
+
+        The opt-out route is the `List-Unsubscribe` header, and a recipient quoting
+        our message back at us must not be read as a request. The quoted text here is
+        the shape a mail client produces when somebody presses Reply.
+        """
         body = ("Sure, send it over.\r\n\r\n"
-                "> " + compose.REPLY_LINE + "\r\n"
+                "> If you're interested, simply reply to this email.\r\n"
                 "> To unsubscribe, reply to this address.\r\n")
 
         self.assertEqual(self._state(body), ReplyState.REPLIED)
@@ -919,10 +923,13 @@ class FollowUpPromptTests(SignedIn):
         with self.assertRaises(ai.AiError):
             ai.parse_followup('{"subject": "Re: x", "body": "", "angle": "y"}')
 
-    def test_the_reply_line_is_appended_to_a_follow_up_too(self):
+    def test_a_follow_up_body_has_nothing_appended(self):
+        """A follow-up goes out as written, like a first email."""
         message = compose.build_message(
             sender_name="Sam", sender_email="sam@agency.test",
             to_email="abc@company.test", subject="Re: A quick idea",
             body="Just following up.")
 
-        self.assertIn(compose.REPLY_LINE, message.get_content())
+        content = message.get_content()
+        self.assertEqual(content.rstrip("\n"), "Just following up.")
+        self.assertNotIn("simply reply to this email", content)

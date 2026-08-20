@@ -41,6 +41,8 @@ urlpatterns = [
     # Email accounts. The workspace is the parent; these act on one child by id,
     # and every one re-reads it scoped to the signed-in account.
     path("accounts/save", views.account_save, name="account_save"),
+    path("accounts/<int:pk>/edit", views.account_edit,
+         name="account_edit"),
     path("accounts/<int:pk>/active", views.account_active, name="account_active"),
     path("accounts/<int:pk>/test", views.account_test, name="account_test"),
     path("accounts/<int:pk>/forget", views.account_forget, name="account_forget"),

@@ -17,7 +17,6 @@ from apps import ai
 from apps.auditing import scoring
 from apps.core import paging
 from apps.outreach import selectors as pipeline
-from apps.outreach.mail import compose
 from apps.outreach.models import (
     MANUAL_LIFECYCLE,
     Campaign,
@@ -109,7 +108,6 @@ def lead_detail(request: HttpRequest, pk: int) -> HttpResponse:
         "ready": scoring.is_ready(draft.score_readiness),
         "readiness_min": int(getattr(django_settings,
                                      "OUTREACH_READINESS_MIN", 60)),
-        "reply_line": compose.REPLY_LINE,
     })
 @require_POST
 def lead_reanalyse(request: HttpRequest, pk: int) -> JsonResponse:

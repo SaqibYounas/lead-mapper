@@ -156,10 +156,10 @@
         </span>
       </div>
 
-      {# The one thing this page cannot do, said before the form rather than after
+      {% comment %} The one thing this page cannot do, said before the form rather than after
          a failure. The three fields below are PostgREST API credentials; the
          database password is in DATABASE_URL, and asking for it again here would
-         mean a second copy of it in a second place. #}
+         mean a second copy of it in a second place. {% endcomment %}
       {% if not db.supabase.database_url_present %}
         <p class="banner banner-warn">
           <svg class="icon"><use href="#i-alert"/></svg>

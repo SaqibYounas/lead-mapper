@@ -16,6 +16,14 @@
 {% include "shared/icons.html" %}
 
 <header class="topbar">
+  {% comment %} Opens the drawer. Hidden on desktop by CSS, not by a template condition: the
+     server has no idea how wide the screen is, and a page cached for a phone would
+     otherwise be wrong on a laptop. {% endcomment %}
+  <button type="button" class="nav-toggle" id="nav-toggle"
+          aria-label="Open menu" aria-expanded="false" aria-controls="site-nav">
+    <svg class="icon"><use href="#i-list"/></svg>
+  </button>
+
   <a class="brand" href="{% url 'leads:index' %}">
     <span class="brand-mark" aria-hidden="true">
       <svg class="icon"><use href="#i-pin"/></svg>
@@ -26,7 +34,15 @@
     </span>
   </a>
 
-  <nav class="topnav" aria-label="Main">
+  <nav class="topnav" id="site-nav" aria-label="Main">
+    {# Only reachable while the drawer is open; `display:none` on desktop. #}
+    <div class="nav-head">
+      <span class="nav-head-title">Menu</span>
+      <button type="button" class="nav-close" id="nav-close" aria-label="Close menu">
+        <svg class="icon"><use href="#i-x"/></svg>
+      </button>
+    </div>
+
     <a class="navlink" href="{% url 'dashboard' %}"
        {% if nav == 'dashboard' %}aria-current="page"{% endif %}>
       <svg class="icon"><use href="#i-chart"/></svg><span>Dashboard</span>
@@ -78,11 +94,16 @@
   {% endif %}
 </header>
 
+{% comment %} The tap-outside target. Outside the header so it cannot be clipped by it, and
+   `hidden` until the drawer opens so it is inert for keyboards and screen readers. {% endcomment %}
+<div class="nav-scrim" id="nav-scrim" hidden></div>
+
 {% block content %}{% endblock %}
 
 <div class="toasts" role="region" aria-label="Notifications"></div>
 
 <script src="{% static 'js/ui.js' %}"></script>
+<script src="{% static 'js/nav.js' %}" defer></script>
 <script src="{% static 'js/combobox.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>

@@ -37,6 +37,14 @@ from .campaigns import (
 from .followups import FollowUp
 from .history import NO_FOLLOW_UP_STATES, ReplyState, SentLead, Suppression
 
+# Last: it references only auth.User, so nothing here depends on it.
+from .jobs import (
+    EXPECTED_EVERY,
+    STALE_AFTER,
+    WorkerRun,
+    worker_status,
+)
+
 __all__ = [
     "EmailAccount",
     "ReplyState", "NO_FOLLOW_UP_STATES", "SentLead", "Suppression",
@@ -45,4 +53,5 @@ __all__ = [
     "FollowUp",
     "AutomationPlan", "AutomationDay", "ProspectSearch",
     "WebsiteAudit", "AuditJob",
+    "WorkerRun", "worker_status", "STALE_AFTER", "EXPECTED_EVERY",
 ]

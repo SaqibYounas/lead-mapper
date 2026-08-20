@@ -312,15 +312,6 @@
           <div class="email-row-label">Body</div>
           <textarea class="d-body" rows="12" readonly aria-label="Email body"></textarea>
         </div>
-        {% comment %}
-          Added by the sender to every message, so it is shown here rather than
-          left as a surprise in the recipient's inbox. Editing it into the body
-          keeps it where you put it instead of duplicating it.
-        {% endcomment %}
-        <div class="email-row email-row-auto" style="border-bottom:0">
-          <div class="email-row-label">Added</div>
-          <p class="email-auto">{{ reply_line }}</p>
-        </div>
       </div>
     </div>
 
