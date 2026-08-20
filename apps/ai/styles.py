@@ -74,8 +74,8 @@ CONSULTATIVE = Style(
     ),
     length_rule=(
         "6. Length: 250-500 words in the body, and closer to 300 than 500. Short "
-        "paragraphs, a blank line between each. A reply line is added "
-        "automatically after your text."
+        "paragraphs, a blank line between each. Nothing is appended after your "
+        "text, so close the email yourself."
     ),
     schema_hint=(
         "The email body as plain text, 250-500 words, paragraphs separated by "
@@ -100,8 +100,8 @@ BRIEF = Style(
         "6. Length: 90-150 words in the body, and ideally 100-120. This is a short "
         "note, not a report: lead with the single strongest finding, give it two "
         "or three sentences, and stop. Mention a second finding only if it takes "
-        "one sentence. Short paragraphs, a blank line between each. A reply line "
-        "is added automatically after your text."
+        "one sentence. Short paragraphs, a blank line between each. Nothing is "
+        "appended after your text, so close the email yourself."
     ),
     schema_hint=(
         "The email body as plain text, 90-150 words, paragraphs separated by "

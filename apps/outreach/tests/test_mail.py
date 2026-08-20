@@ -36,8 +36,78 @@ class MessageTests(SignedIn):
         self.assertEqual(message["Subject"], "Hello")
         self.assertIn("mailto:sam@agency.test", message["List-Unsubscribe"])
         self.assertTrue(message.get_content().startswith("Body text"))
-class ReplyLineTests(SignedIn):
-    """The standing reply invitation, added to every outgoing email."""
+
+    # --- Auto-Submitted, which must not be set --------------------------- #
+    #
+    # RFC 3834's `auto-generated` is for messages an automaton produces in reply to
+    # another -- vacation notices, bounces. A first contact addressed to a person, from
+    # a mailbox that person can reply to, is not that. Some receivers read the header as
+    # "do not reply" and some filters weigh it as a bulk signal, so it was costing
+    # deliverability and buying nothing: nothing in this project reads it.
+
+    def test_a_normal_email_is_not_marked_auto_generated(self):
+        message = compose.build_message(
+            sender_name="Sam Rivers", sender_email="sam@agency.test",
+            to_email="ciao@bella.example", subject="Hello", body="Body text",
+        )
+
+        self.assertIsNone(message["Auto-Submitted"])
+        # The serialised form too, and case-insensitively: a header re-added as
+        # `auto-submitted` would still reach the recipient.
+        self.assertNotIn("auto-submitted", str(message).lower())
+        self.assertNotIn("auto-generated", str(message).lower())
+
+    def test_a_follow_up_in_a_thread_is_not_marked_auto_generated(self):
+        """The shape most likely to be mistaken for an automated reply."""
+        message = compose.build_message(
+            sender_name="Sam Rivers", sender_email="sam@agency.test",
+            to_email="ciao@bella.example", subject="Re: Hello",
+            body="Just following up.",
+            in_reply_to="<first@agency.test>",
+            references="<first@agency.test>",
+        )
+
+        self.assertIsNone(message["Auto-Submitted"])
+        self.assertNotIn("auto-submitted", str(message).lower())
+        # Threading is untouched by the removal.
+        self.assertEqual(message["In-Reply-To"], "<first@agency.test>")
+        self.assertEqual(message["References"], "<first@agency.test>")
+
+    def test_an_email_with_a_reply_to_is_not_marked_auto_generated(self):
+        message = compose.build_message(
+            sender_name="Sam Rivers", sender_email="sam@agency.test",
+            to_email="ciao@bella.example", subject="Hello", body="Body text",
+            reply_to="replies@agency.test",
+        )
+
+        self.assertIsNone(message["Auto-Submitted"])
+        self.assertNotIn("auto-submitted", str(message).lower())
+        self.assertEqual(message["Reply-To"], "replies@agency.test")
+
+    def test_the_headers_that_should_still_be_there_are(self):
+        """Removing one header must not have removed a neighbour.
+
+        `List-Unsubscribe` in particular: it was set on the line above the one that was
+        deleted, and it is the header that gives a recipient a way out.
+        """
+        message = compose.build_message(
+            sender_name="Sam Rivers", sender_email="sam@agency.test",
+            to_email="ciao@bella.example", subject="Hello", body="Body text",
+        )
+
+        for header in ("From", "To", "Subject", "Date", "Message-ID",
+                       "List-Unsubscribe"):
+            self.assertIsNotNone(message[header], f"{header} is missing")
+        self.assertIn("mailto:sam@agency.test", message["List-Unsubscribe"])
+        self.assertTrue(message["Message-ID"].endswith("agency.test>"))
+class BodyTests(SignedIn):
+    """The body reaches the recipient exactly as it was written and approved.
+
+    Nothing is appended to it. A standing reply invitation used to be added here --
+    "If you're interested, simply reply to this email and our team will get back to you
+    within 24 hours." -- and it was removed, so these tests are the guard against it, or
+    anything like it, coming back. What a person approves on screen is what goes out.
+    """
 
     def _build(self, body):
         return compose.build_message(
@@ -45,36 +115,48 @@ class ReplyLineTests(SignedIn):
             to_email="ciao@bella.example", subject="Hello", body=body,
         ).get_content()
 
-    def test_every_message_carries_it(self):
+    def test_the_body_is_delivered_unchanged(self):
+        body = "Hi there,\n\nShort note.\n\nSam"
+
+        # `set_content` normalises the trailing newline; nothing else is touched.
+        self.assertEqual(self._build(body).rstrip("\n"), body)
+
+    def test_nothing_is_appended_after_the_sign_off(self):
         content = self._build("Hi there,\n\nShort note.\n\nSam")
 
-        self.assertIn(compose.REPLY_LINE, content)
-        # Its own paragraph at the end, not glued to the sign-off.
-        self.assertTrue(content.rstrip().endswith(compose.REPLY_LINE))
-        self.assertIn("Sam\n\n" + compose.REPLY_LINE, content)
-
-    def test_it_is_not_added_twice_when_the_body_already_has_it(self):
-        body = f"Hi there,\n\n{compose.REPLY_LINE}\n\nSam"
-        content = self._build(body)
-
-        self.assertEqual(content.count(compose.REPLY_LINE), 1)
-        # And it stays where the user put it.
         self.assertTrue(content.rstrip().endswith("Sam"))
 
-    def test_a_re_wrapped_copy_still_counts_as_present(self):
-        wrapped = compose.REPLY_LINE.replace(" and ", " and\n", 1)
-        content = self._build(f"Hi there,\n\n{wrapped}\n\nSam")
+    def test_the_old_reply_invitation_is_not_added(self):
+        """Named in full, so a re-introduction fails here rather than in an inbox."""
+        content = self._build("A hand-written note with no call to action at all.")
 
-        self.assertNotIn(f"\n\n{compose.REPLY_LINE}\n", content)
+        self.assertNotIn("simply reply to this email", content)
+        self.assertNotIn("get back to you within 24 hours", content)
+        self.assertNotIn("our team", content)
 
-    def test_an_empty_body_still_gets_the_line(self):
-        self.assertEqual(compose.with_reply_line(""), compose.REPLY_LINE + "\n")
+    def test_a_follow_up_body_is_delivered_unchanged_too(self):
+        content = compose.build_message(
+            sender_name="Sam Rivers", sender_email="sam@agency.test",
+            to_email="ciao@bella.example", subject="Re: Hello",
+            body="Just following up.",
+            in_reply_to="<first@agency.test>",
+        ).get_content()
 
-    def test_it_survives_an_edited_draft(self):
-        """Added at send time, so no edit or regeneration can drop it."""
-        content = self._build("A hand-written replacement with no CTA at all.")
+        self.assertEqual(content.rstrip("\n"), "Just following up.")
+        self.assertNotIn("simply reply to this email", content)
 
-        self.assertIn(compose.REPLY_LINE, content)
+    def test_an_empty_body_stays_empty(self):
+        """No invitation to fall back on, so an empty body is empty."""
+        self.assertEqual(self._build("").strip(), "")
+
+    def test_a_signature_is_still_appended_when_one_is_set(self):
+        """The signature is a different thing, and the removal did not touch it."""
+        signed = compose.with_signature("Short note.\n\nSam", "Northline Ltd")
+
+        self.assertTrue(signed.endswith("Northline Ltd"))
+        self.assertEqual(compose.with_signature("Short note.", ""), "Short note.")
+
+
 class PasswordNormalisationTests(SignedIn):
     """Gmail shows app passwords spaced but expects them bare."""
 

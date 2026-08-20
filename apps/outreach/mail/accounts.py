@@ -480,6 +480,47 @@ def account_status(account) -> dict:
     }
 
 
+def editable_fields(account) -> dict:
+    """The values an edit form fills itself from. Never the password.
+
+    Separate from `account_status()` on purpose. That one is the card payload -- small,
+    sent on every repaint, and documented as carrying no password. This one is fetched
+    only when somebody opens the form, and carries the things a card has no use for: the
+    signature text, the custom host and port, and the raw per-account limits.
+
+    `daily_limit` here is the *stored* value, which is not `account_status()`'s
+    `daily_cap`: the cap is the effective ceiling after the provider's own preset is
+    applied, and showing that in an editable field would silently rewrite a blank
+    "use the provider default" into a hard number the next time the form was saved.
+
+    There is no password and no parameter that could ask for one. An empty password field
+    on save keeps the stored one, so nothing needs to be sent back.
+    """
+    return {
+        "id": account.pk,
+        "name": account.name,
+        "sender_name": account.sender_name,
+        "sender_email": account.sender_email,
+        "username": account.username,
+        "provider": account.provider,
+        "reply_to": account.reply_to,
+        "signature": account.signature,
+        "smtp_host": account.smtp_host,
+        "smtp_port": account.smtp_port or "",
+        "imap_host": account.imap_host,
+        "imap_port": account.imap_port or "",
+        # The stored value, blank meaning "use the provider preset".
+        "daily_limit": account.daily_limit or "",
+        "followup_max": account.followup_max or "",
+        "followup_delays": account.followup_delays,
+        "is_active": account.is_active,
+        # So the form can say "leave blank to keep the stored password" rather than
+        # demanding one, and show which password it means.
+        "configured": account.configured,
+        "masked": account.hint or "",
+    }
+
+
 def all_statuses(owner) -> list[dict]:
     return [account_status(row) for row in accounts(owner)]
 

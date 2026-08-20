@@ -14,7 +14,7 @@ draft that has drifted is worth one rewrite.
 **This suite was rewritten when the brief changed.** It previously enforced a
 90–150 word email that offered to send a write-up and was forbidden from suggesting
 a call. The current brief asks for a 250–500 word consultative note ending in a
-15-minute call, so the bounds and the CTA rules here are the opposite of what they
+call, so the bounds and the CTA rules here are the opposite of what they
 were, on instruction. The honesty rules did not change, and the last test in this
 file is there to prove the rewrite did not loosen them.
 """
@@ -26,6 +26,7 @@ from unittest import mock
 from django.test import TestCase
 
 from apps import ai
+from apps.ai import prompts, styles
 from apps.ai.base import Finding, GeneratedEmail
 from apps.core.testing import EMAIL_BODY, SignedIn
 from apps.outreach.mail import compose, transport
@@ -66,10 +67,19 @@ class GoodDraftTests(TestCase):
         self.assertLessEqual(count, ai.EMAIL_MAX_WORDS)
         self.assertLess(count, 400)
 
-    def test_the_reply_line_still_fits_after_it(self):
-        delivered = len(EMAIL_BODY.split()) + len(compose.REPLY_LINE.split())
+    def test_the_body_is_what_the_recipient_receives(self):
+        """Nothing is appended at send time, so the word count is the whole email.
 
-        self.assertLess(delivered, 600)
+        This used to allow for a 19-word reply invitation added by `compose`. That
+        invitation was removed, so the band the validator enforces is now the delivered
+        length exactly.
+        """
+        delivered = compose.build_message(
+            sender_name="Sam", sender_email="sam@agency.test",
+            to_email="ciao@bella.example", subject="Hello", body=EMAIL_BODY,
+        ).get_content()
+
+        self.assertEqual(len(delivered.split()), len(EMAIL_BODY.split()))
 
 
 class BannedWordingTests(TestCase):
@@ -170,14 +180,17 @@ class CallToActionTests(TestCase):
     """The CTA the brief asks for is allowed; the hard sell is not.
 
     This is the rule that reversed. The previous brief banned call-based CTAs and
-    asked for "shall I send it over"; section 18 of the current one asks for a
-    15-minute call. What did not reverse is the pressure: no deadlines, no
-    discounts, no "book now".
+    asked for "shall I send it over"; the current one asks for a call. It asks for an
+    *untimed* one -- naming a length invites the reader to price the call rather than
+    consider it -- so `call_duration_problem` refuses "15-minute" and its many
+    spellings. What did not reverse is the pressure: no deadlines, no discounts, no
+    "book now".
     """
 
-    def test_the_fifteen_minute_call_is_allowed(self):
-        self.assertIn("15-minute call", EMAIL_BODY)
+    def test_the_untimed_call_is_what_the_reference_email_offers(self):
+        self.assertIn("Would you be open to a quick call this week?", EMAIL_BODY)
         self.assertEqual(ai.style_problem(email()), "")
+        self.assertEqual(ai.call_duration_problem(email()), "")
 
     def test_the_hard_sell_closes_are_still_caught(self):
         for close in ("Book your free consultation today.",
@@ -186,7 +199,7 @@ class CallToActionTests(TestCase):
                       "Book a call now."):
             with self.subTest(close=close):
                 body = EMAIL_BODY.replace(
-                    "Would you be open to a short call this week?", close)
+                    "Would you be open to a quick call this week?", close)
                 self.assertIn("mass-sent", ai.style_problem(email(body=body)))
 
     def test_the_alternative_soft_closes_are_allowed(self):
@@ -196,7 +209,7 @@ class CallToActionTests(TestCase):
                       "take a look."):
             with self.subTest(close=close[:34]):
                 body = EMAIL_BODY.replace(
-                    "Would you be open to a short call this week?", close)
+                    "Would you be open to a quick call this week?", close)
                 self.assertEqual(ai.style_problem(email(body=body)), "")
 
 
@@ -356,9 +369,14 @@ class PromptRulesTests(TestCase):
     def test_the_prompt_forbids_audit_report_labels(self):
         self.assertIn('Do not label them "Issue" and "Impact"', self.flat)
 
-    def test_the_prompt_asks_for_the_fifteen_minute_call(self):
-        self.assertIn("quick 15-minute call", self.flat)
-        self.assertIn("Would you be open to a short call this week?", self.flat)
+    def test_the_prompt_asks_for_an_untimed_call(self):
+        self.assertIn("how I'd approach fixing it.", self.flat)
+        self.assertIn("Would you be open to a quick call this week?", self.flat)
+
+    def test_the_prompt_forbids_naming_a_length(self):
+        self.assertIn("NEVER name a length for the call", self.flat)
+        self.assertIn("15-minute call", self.flat)      # named as forbidden
+        self.assertIn("half an hour", self.flat)
 
     def test_the_prompt_still_forbids_the_hard_sell(self):
         self.assertIn("book your free consultation today", self.flat)
@@ -381,3 +399,214 @@ class PromptRulesTests(TestCase):
                      "NEVER write a vague version of a finding"):
             with self.subTest(rule=rule[:34]):
                 self.assertIn(rule, self.flat)
+
+
+class GreetingTests(TestCase):
+    """Every outgoing email opens with "Hi there,".
+
+    Checked rather than appended, and that is the design worth stating: the old reply
+    invitation was appended at the other end of the email and had to be idempotent to
+    survive an edit. A greeting cannot be appended safely at all -- the model writes one
+    most of the time, so prepending would produce two. So the prompt asks for it and the
+    validator rejects the draft that ignored it, which keeps exactly one greeting,
+    written by whoever wrote the sentence after it.
+    """
+
+    def _email(self, body):
+        return email(body=body)
+
+    def test_the_expected_greeting_passes(self):
+        self.assertEqual(
+            ai.greeting_problem(self._email("Hi there,\n\nI had a look.")), "")
+
+    def test_the_reference_body_already_opens_correctly(self):
+        """The fixture the rest of the suite treats as a good email."""
+        self.assertEqual(ai.greeting_problem(email(body=EMAIL_BODY)), "")
+        self.assertTrue(EMAIL_BODY.startswith(ai.GREETING))
+
+    def test_no_greeting_at_all_is_rejected(self):
+        problem = ai.greeting_problem(
+            self._email("I had a look through your website this week."))
+
+        self.assertIn(ai.GREETING, problem)
+        self.assertIn("own line", problem)
+
+    def test_a_different_greeting_is_rejected(self):
+        for opening in ("Hello,", "Hey,", "Good morning,", "Greetings,",
+                        "Dear Sir/Madam,", "To whom it may concern,"):
+            with self.subTest(opening=opening):
+                problem = ai.greeting_problem(
+                    self._email(f"{opening}\n\nI had a look."))
+
+                self.assertIn("Open with exactly", problem)
+                self.assertIn(ai.GREETING, problem)
+
+    def test_a_first_name_is_rejected(self):
+        """Nothing in a campaign draft carries a person's name, so one is a guess.
+
+        `EmailDraft` has `business_name` and no contact name at all -- a cold email that
+        opens with the wrong name is worse than one that opens with none.
+        """
+        problem = ai.greeting_problem(self._email("Hi Marco,\n\nI had a look."))
+
+        self.assertIn("Do not use a name", problem)
+
+    def test_the_business_name_as_a_greeting_is_rejected(self):
+        problem = ai.greeting_problem(self._email("Hi Bella Cucina,\n\nI had a look."))
+
+        self.assertIn("Do not use a name", problem)
+
+    def test_case_and_surrounding_space_are_forgiven(self):
+        """A greeting is a greeting; the model's capitalisation is not worth a retry."""
+        for body in ("hi there,\n\nI had a look.",
+                     "HI THERE,\n\nI had a look.",
+                     "  Hi there,  \n\nI had a look.",
+                     "\n\nHi there,\n\nI had a look."):
+            with self.subTest(body=body):
+                self.assertEqual(ai.greeting_problem(email(body=body)), "")
+
+    def test_a_greeting_word_inside_a_sentence_is_not_a_greeting(self):
+        """Only the first line is examined, so "hello" in prose is not a false pass."""
+        problem = ai.greeting_problem(
+            self._email("I wanted to say hello about your website."))
+
+        self.assertIn("Start the email with", problem)
+
+    def test_an_empty_body_is_left_to_the_other_checks(self):
+        """An empty body is a different failure, reported by its own validator."""
+        self.assertEqual(ai.greeting_problem(self._email("")), "")
+
+    def test_the_full_verdict_includes_the_greeting(self):
+        """`draft_problem` is what the pipeline calls, so the check has to reach it."""
+        problem = ai.draft_problem(
+            email(body="I had a look through your website this week."), [])
+
+        self.assertIn(ai.GREETING, problem)
+
+
+class GreetingPromptTests(TestCase):
+    """The prompt has to ask for what the validator enforces.
+
+    A validator without the matching instruction just burns an extra AI call on every
+    email, so these assert the two agree -- for all three prompts that produce an email.
+    """
+
+    def test_the_email_prompt_asks_for_it(self):
+        for style in styles.STYLES.values():
+            with self.subTest(style=style.key):
+                system = prompts.system_for(style)
+
+                self.assertIn(f'"{ai.GREETING}"', system)
+                self.assertIn("on its own line", system)
+
+    def test_the_follow_up_prompt_asks_for_it(self):
+        self.assertIn(f'"{ai.GREETING}"', prompts.FOLLOWUP_SYSTEM)
+
+    def test_the_no_website_prompt_asks_for_it(self):
+        self.assertIn(f'"{ai.GREETING}"', prompts.NO_WEBSITE_SYSTEM)
+
+    def test_every_prompt_forbids_guessing_a_name(self):
+        for system in (prompts.system_for(styles.DEFAULT_STYLE),
+                       prompts.FOLLOWUP_SYSTEM, prompts.NO_WEBSITE_SYSTEM):
+            with self.subTest(system=system[:40]):
+                self.assertIn("never a first name", system.casefold())
+
+    def test_no_prompt_still_promises_an_appended_reply_line(self):
+        """The reply invitation was removed; a prompt still promising it would leave
+        the model closing the email as though something followed."""
+        for system in (prompts.system_for(styles.CONSULTATIVE),
+                       prompts.system_for(styles.BRIEF),
+                       prompts.FOLLOWUP_SYSTEM, prompts.NO_WEBSITE_SYSTEM):
+            with self.subTest(system=system[:40]):
+                self.assertNotIn("reply line is added", system)
+                self.assertNotIn("added automatically", system)
+
+
+class CallDurationTests(TestCase):
+    """The offered call has no length attached to it.
+
+    Written as a pattern rather than a phrase list, because the wordings are endless and
+    a list is always one spelling behind the model. These tests are the spellings worth
+    being sure about, and the near-misses that must not be caught.
+    """
+
+    def _email(self, close):
+        return email(body=f"Hi there,\n\nI had a look.\n\n{close}")
+
+    def test_the_wanted_close_passes(self):
+        close = ("If you're open to it, I'd be happy to walk you through what I found "
+                 "and how I'd approach fixing it. Would you be open to a quick call "
+                 "this week?")
+
+        self.assertEqual(ai.call_duration_problem(self._email(close)), "")
+
+    def test_the_old_close_is_now_refused(self):
+        """What the prompt used to ask for, and no longer does."""
+        close = ("...how I'd approach fixing it on a quick 15-minute call. Would you "
+                 "be open to a short call this week?")
+
+        problem = ai.call_duration_problem(self._email(close))
+
+        self.assertIn("15-minute", problem)
+        self.assertIn("do not name a length", problem)
+
+    def test_every_spelling_of_a_duration_is_caught(self):
+        for close in ("a quick 15-minute call",
+                      "a 15 minute call",
+                      "a fifteen-minute call",
+                      "a thirty minute chat",
+                      "30 mins of your time",
+                      "just 10 mins",
+                      "half an hour",
+                      "quarter of an hour",
+                      "a 1 hour session",
+                      "a 2-hour workshop",
+                      "a 45-minute review"):
+            with self.subTest(close=close):
+                self.assertIn("do not name a length",
+                              ai.call_duration_problem(self._email(close)))
+
+    def test_a_unicode_hyphen_is_caught(self):
+        """What a provider actually returns: "15‑minute" with a U+2011, not a "-"."""
+        self.assertIn("do not name a length",
+                      ai.call_duration_problem(self._email("a quick 15‑minute call")))
+        self.assertIn("do not name a length",
+                      ai.call_duration_problem(self._email("a 15–minute call")))
+
+    def test_numbers_that_are_not_durations_are_left_alone(self):
+        """The check must not become a ban on numbers.
+
+        A year count, a page count and a clock time are all legitimate, and catching one
+        of them would send a good draft back for a rewrite.
+        """
+        for close in ("You have been serving Delft for 20 years.",
+                      "I looked at 4 pages of the site.",
+                      "I can send over 3 examples.",
+                      "Would Tuesday at 3pm suit you?",
+                      "Your menu lists 12 dishes.",
+                      "The 2024 opening hours are still on the contact page."):
+            with self.subTest(close=close[:32]):
+                self.assertEqual(ai.call_duration_problem(self._email(close)), "")
+
+    def test_the_reference_email_offers_an_untimed_call(self):
+        self.assertEqual(ai.call_duration_problem(email(body=EMAIL_BODY)), "")
+        self.assertIn("Would you be open to a quick call this week?", EMAIL_BODY)
+        self.assertNotIn("15-minute", EMAIL_BODY)
+
+    def test_the_full_verdict_includes_it(self):
+        """`draft_problem` is what the pipeline calls, so the check has to reach it."""
+        body = EMAIL_BODY.replace(
+            "Would you be open to a quick call this week?",
+            "Would you be open to a 15-minute call this week?")
+
+        self.assertIn("do not name a length", ai.draft_problem(email(body=body), []))
+
+    def test_it_is_not_a_metric_complaint(self):
+        """Two objections, kept apart. A duration is a sales tactic, not a measurement."""
+        body = EMAIL_BODY.replace(
+            "Would you be open to a quick call this week?",
+            "Would you be open to a 15-minute call this week?")
+
+        self.assertEqual(ai.specificity_problem(email(body=body), []), "")
+        self.assertIn("do not name a length",
+                      ai.call_duration_problem(email(body=body)))

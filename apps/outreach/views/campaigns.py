@@ -26,8 +26,8 @@ from apps import ai
 from apps.ai import credentials
 from apps.core import paging
 from apps.outreach.mail import accounts as mailaccounts
-from apps.outreach.mail import compose, providers
 from apps.outreach.mail import followups as followup_rules
+from apps.outreach.mail import providers
 from apps.outreach.models import (
     Campaign,
     EmailDraft,
@@ -385,7 +385,6 @@ def workspace(request: HttpRequest, campaign_id) -> HttpResponse:
         "has_smtp_password_env": bool(os.environ.get("OUTREACH_SMTP_PASSWORD")),
         # Shown under every draft: it is appended at send time, so the review
         # screen has to show it or the review is of the wrong text.
-        "reply_line": compose.REPLY_LINE,
     })
 @require_GET
 def state(request: HttpRequest, campaign_id) -> JsonResponse:

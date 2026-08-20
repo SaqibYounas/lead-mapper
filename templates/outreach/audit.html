@@ -255,6 +255,10 @@
           let the user change it, and nothing is ever sent to more than one.
         {% endcomment %}
         <div class="table-wrap" style="margin-top:var(--sp-4)">
+          {% comment %} `table-scroll` as well as `table-wrap`: the wrap only rounds the
+             corners and clips, so without this the shortlist overflowed the
+             page on a phone instead of scrolling inside its own box. {% endcomment %}
+          <div class="table-scroll">
           <table class="table">
             <thead>
               <tr>
@@ -289,6 +293,7 @@
               {% endfor %}
             </tbody>
           </table>
+          </div>
         </div>
       {% endif %}
     </section>

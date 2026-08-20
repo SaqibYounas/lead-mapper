@@ -19,6 +19,7 @@ import os
 
 from django.core.management.base import BaseCommand, CommandError
 
+from apps.outreach import tasks
 from apps.outreach.mail import inbox
 
 from ...models import FollowUp, SentLead
@@ -117,8 +118,9 @@ class Command(BaseCommand):
 
         self.stdout.write("\nReading the inbox...")
         try:
-            result = inbox.check(password=password, owner=owner,
-                                 days=options["days"])
+            # Through `tasks`, not the service: the task records the WorkerRun.
+            result = tasks.check_replies(password=password, owner=owner,
+                                         days=options["days"])
         except inbox.InboxError as exc:
             raise CommandError(str(exc)) from exc
 

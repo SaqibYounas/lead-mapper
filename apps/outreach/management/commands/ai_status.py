@@ -181,8 +181,11 @@ class Command(BaseCommand):
                 sender_name="Test Sender",
                 sender_company="Test Co",
                 service_pitch="We build booking websites for restaurants.",
-                site_context="--- HOME PAGE\nWood-fired pizza, hand-made sourdough bases.",
-                site_note="Read 1 page.",
+                # `site_note`, not `site_context` -- this command passed a keyword
+                # `generate()` does not accept, so `--live` raised a TypeError instead
+                # of calling the provider. `manage.py check` does not import management
+                # commands, so nothing caught it.
+                site_note="Read 1 page. Wood-fired pizza, hand-made sourdough bases.",
             )
         except ai.AiError as exc:
             self.stdout.write(bad(f"  failed : {exc}"))

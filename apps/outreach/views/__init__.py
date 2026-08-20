@@ -42,6 +42,7 @@ from .leads import lead_detail, lead_lifecycle, lead_reanalyse, leads, rescore
 from .settings import (
     account_active,
     account_delete,
+    account_edit,
     account_forget,
     account_save,
     account_test,
@@ -64,7 +65,8 @@ __all__ = [
     "draft_action", "approve_all", "send",
     "followups", "check_inbox", "followup_create", "followup_action",
     "suppressions", "suppress_add", "suppress_remove", "history_excel",
-    "settings_view", "account_save", "account_active", "account_test",
+    "settings_view", "account_save", "account_edit", "account_active",
+    "account_test",
     "account_forget", "account_delete",
     "MAX_LEADS_PER_CAMPAIGN",
 ]

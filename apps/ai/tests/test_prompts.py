@@ -158,15 +158,16 @@ class PromptTests(SignedIn):
 
         First it connected the finding to what the sender sells. Then it offered to
         send a written review, with call-based CTAs banned. Now it explains two or
-        three findings properly and offers a 15-minute call. The assertions move
+        three findings properly and offers an untimed call. The assertions move
         with it; what has not moved is that the offer may not be embellished --
         the test below still guards that.
         """
         flat = " ".join(ai.SYSTEM.split())
 
         self.assertIn("Structure it as a short consultative note", flat)
-        self.assertIn("quick 15-minute call", flat)
-        self.assertIn("Would you be open to a short call this week?", flat)
+        self.assertIn("how I'd approach fixing it.", flat)
+        self.assertIn("Would you be open to a quick call this week?", flat)
+        self.assertIn("NEVER name a length for the call", flat)
 
     def test_system_prompt_forbids_embellishing_the_offer(self):
         """A live run added "machine learning to prioritize visitors".

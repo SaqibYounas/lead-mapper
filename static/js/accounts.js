@@ -23,6 +23,7 @@
   var script = document.currentScript;
   var URLS = {
     save: script.dataset.saveUrl,
+    edit: script.dataset.editUrl,           // .../<id>/edit  (GET, no password)
     active: script.dataset.activeUrl,       // .../<id>/active
     test: script.dataset.testUrl,
     forget: script.dataset.forgetUrl,
@@ -112,6 +113,12 @@
         LMUI.iconMarkup("i-check", "icon-sm") +
         '<span class="btn-label">Activate</span>' +
         '<span class="spinner" aria-hidden="true"></span></button>';
+    // Mirrors settings.html. The two have to agree, which is the cost of
+    // repainting a card without reloading the page.
+    html += '<button type="button" class="btn btn-outline btn-sm mailbox-edit">' +
+      LMUI.iconMarkup("i-edit", "icon-sm") +
+      '<span class="btn-label">Edit</span>' +
+      '<span class="spinner" aria-hidden="true"></span></button>';
     html += '<button type="button" class="btn btn-outline btn-sm mailbox-check">' +
       LMUI.iconMarkup("i-scan", "icon-sm") +
       '<span class="btn-label">Test connection</span>' +
@@ -184,7 +191,10 @@
     if (!card) return;
     var id = card.dataset.id;
 
-    if (button.classList.contains("mailbox-on")) {
+    if (button.classList.contains("mailbox-edit")) {
+      loadForEdit(button, card, id);
+
+    } else if (button.classList.contains("mailbox-on")) {
       act(button, card, idUrl(URLS.active, id), { enabled: true });
 
     } else if (button.classList.contains("mailbox-off")) {
@@ -281,10 +291,146 @@
     if (provider) provider.addEventListener("change", showProviderNote);
   }
 
+  /* --- edit mode ----------------------------------------------------------
+   *
+   * One form for both jobs. `#mb-id` is the whole state: empty means "add", set means
+   * "update that account". Nothing else in the page needs to know which mode it is in.
+   *
+   * The password is the part worth being careful about. Nothing ever sends one back --
+   * `account_edit` cannot return one -- so on an update an empty field means "keep the
+   * stored one" rather than "clear it". The form says so, and `save()` below skips the
+   * "a password is required" check when an id is present. Clearing a password is a
+   * separate, deliberate action: Forget password, on the card.
+   */
+
+  var idField = document.getElementById("mb-id");
+  var formTitle = document.getElementById("mailbox-form-title");
+  var editNote = document.getElementById("mailbox-edit-note");
+  var editName = document.getElementById("mailbox-edit-name");
+  var cancelButton = document.getElementById("mailbox-cancel");
+  var passwordHint = document.getElementById("mailbox-password-hint");
+  var passwordKept = document.getElementById("mailbox-password-kept");
+  var passwordMask = document.getElementById("mailbox-password-mask");
+  var addBlock = document.getElementById("mailbox-add");
+
+  /** Every field the form owns, so filling and clearing cannot drift apart. */
+  var TEXT_FIELDS = ["name", "sender_name", "sender_email", "reply_to", "signature",
+                     "smtp_host", "smtp_port", "imap_host", "imap_port",
+                     "daily_limit", "followup_max", "followup_delays"];
+
+  function editing() {
+    return Boolean(idField && idField.value);
+  }
+
+  /** Paint the form's chrome for whichever mode it is in. */
+  function setMode(account) {
+    var isEdit = Boolean(account);
+    if (idField) idField.value = isEdit ? account.id : "";
+
+    if (formTitle) {
+      formTitle.textContent = isEdit
+        ? "Edit " + (account.name || "sending address")
+        : "Add a sending address";
+    }
+    if (editNote) editNote.classList.toggle("is-hidden", !isEdit);
+    if (editName) editName.textContent = isEdit ? (account.name || "") : "";
+    if (cancelButton) cancelButton.classList.toggle("is-hidden", !isEdit);
+
+    var label = saveButton ? saveButton.querySelector(".btn-label") : null;
+    if (label) label.textContent = isEdit ? "Update address" : "Save address";
+
+    // Which password hint applies. Only show "a password is already stored" when one
+    // actually is -- an account saved without one must still be asked for one.
+    var hasStored = isEdit && account.configured;
+    if (passwordHint) passwordHint.classList.toggle("is-hidden", hasStored);
+    if (passwordKept) passwordKept.classList.toggle("is-hidden", !hasStored);
+    if (passwordMask) passwordMask.textContent = hasStored ? (account.masked || "") : "";
+
+    var password = field("password");
+    if (password) {
+      // Always empty on entering either mode: no stored password is ever put in the DOM.
+      password.value = "";
+      password.placeholder = hasStored
+        ? "Leave blank to keep the stored password"
+        : "Paste the app password";
+    }
+  }
+
+  /** Fill every field from the server's own view of the account. */
+  function fill(account) {
+    TEXT_FIELDS.forEach(function (name) {
+      var node = field(name);
+      if (node) node.value = account[name] == null ? "" : account[name];
+    });
+    var provider = field("provider");
+    if (provider && account.provider) provider.value = account.provider;
+    var active = field("is_active");
+    if (active) active.checked = Boolean(account.is_active);
+    showProviderNote();
+  }
+
+  /** Back to a blank add form. */
+  function resetForm() {
+    TEXT_FIELDS.forEach(function (name) {
+      var node = field(name);
+      if (node) node.value = "";
+    });
+    var password = field("password");
+    if (password) password.value = "";
+    var active = field("is_active");
+    if (active) active.checked = true;
+    setMode(null);
+  }
+
+  if (cancelButton) {
+    cancelButton.addEventListener("click", function () {
+      resetForm();
+      if (addResult) addResult.classList.add("is-hidden");
+      if (addBlock) addBlock.open = false;
+    });
+  }
+
+  /**
+   * Load one account into the form.
+   *
+   * The values come from the server rather than from the card's own markup: a card shows
+   * the effective daily cap, not the stored limit, and shows whether there is a signature
+   * rather than the signature itself. Filling the form from what is on screen would
+   * quietly rewrite both on the next save.
+   */
+  function loadForEdit(button, card, id) {
+    LMUI.loading(button, true);
+    fetch(idUrl(URLS.edit, id), { headers: { "Accept": "application/json" } })
+      .then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok) throw new Error(data.error || "Could not load it.");
+          return data;
+        });
+      })
+      .then(function (data) {
+        var account = data.account;
+        fill(account);
+        setMode(account);
+        if (addBlock) addBlock.open = true;
+        if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
+        var name = field("name");
+        if (name) name.focus();
+      })
+      .catch(function (error) {
+        var box = card ? card.querySelector(".mailbox-result") : null;
+        result(box || addResult, error.message, "err");
+      })
+      .then(function () { LMUI.loading(button, false); });
+  }
+
+
   if (saveButton) {
     saveButton.addEventListener("click", function () {
       var password = field("password");
       var payload = {
+        // Present only when editing. `account_save` reads it and updates that
+        // account; absent, it creates one.
+        id: idField ? idField.value : "",
         name: value("name"),
         sender_name: value("sender_name"),
         sender_email: value("sender_email"),
@@ -306,7 +452,10 @@
         result(addResult, "A name and a from address are both needed.", "warn");
         return;
       }
-      if (!payload.password) {
+      // A password is required to create an account, and optional to update one:
+      // blank on an update means "keep the stored one", which is the only thing it
+      // can mean when no endpoint will ever hand one back.
+      if (!payload.password && !editing()) {
         result(addResult, "Enter the app password for this mailbox. It is " +
                           "encrypted before it is stored.", "warn");
         return;
@@ -320,12 +469,11 @@
           repaint(data);
           result(addResult, data.message, "ok");
           LMUI.ok("Saved", data.message);
-          ["name", "sender_name", "sender_email", "reply_to", "signature",
-           "smtp_host", "smtp_port", "imap_host", "imap_port", "daily_limit",
-           "followup_max", "followup_delays"].forEach(function (name) {
-            var node = field(name);
-            if (node) node.value = "";
-          });
+          // Back to a blank add form either way: an update is finished, and a
+          // second address should not start half-filled with the first one's values.
+          resetForm();
+          // Re-shown after the reset, because the reset does not own the banner.
+          result(addResult, data.message, "ok");
         })
         .catch(function (error) {
           if (password) password.value = "";

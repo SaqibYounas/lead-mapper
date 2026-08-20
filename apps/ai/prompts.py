@@ -29,6 +29,17 @@ MAX_FINDINGS = 10
 #: -- Groq counts the reservation against its tokens-per-minute allowance, so
 #: asking for 4k on a short email can fail a request that would otherwise fit.
 #: Ten findings of four fields each need real room; one email does not.
+#:
+#: **A reasoning model needs more than the word count suggests.** These budgets are
+#: the *completion* limit, and a reasoning model spends completion tokens thinking
+#: before it writes anything -- so the 1200 below is not "1200 tokens of email", it
+#: is the reasoning plus the email plus the JSON around it. On Groq's
+#: `openai/gpt-oss-120b` a 250-500 word consultative email exceeds it and the
+#: request fails with "max completion tokens reached before generating a valid
+#: document", which reads like a prompt problem and is not one. Raise
+#: `OUTREACH_AI_EMAIL_TOKENS` to about 4000 for that model. The default stays low
+#: because it is right for the non-reasoning models and because the reservation
+#: itself costs allowance on Groq.
 AUDIT_MAX_TOKENS = int(os.environ.get("OUTREACH_AI_AUDIT_TOKENS", "2600"))
 EMAIL_MAX_TOKENS = int(os.environ.get("OUTREACH_AI_EMAIL_TOKENS", "1200"))
 AUDIT_SYSTEM = """\
@@ -264,6 +275,11 @@ mentioned plainly in prose. Do not paste the whole list, do not use bullet \
 points, and do not include the evidence numbers -- those are for internal use.
 5. Structure it as a short consultative note, in this shape:
 
+   * Begin with the greeting "Hi there," on its own line, then a blank line. \
+Exactly that: not "Dear Sir/Madam", not "Hello team", not the business name, and \
+never a first name -- you have not been told anybody's name, and guessing one is \
+the same error as inventing a finding. An email that opens straight into a \
+sentence reads like a notification rather than a note from a person.
    * Open by saying you had a look through their website. One sentence.
    * Say that you looked at it as a customer, and for the business, search and \
 technical side -- not just at how it looks. One sentence, in ordinary words.
@@ -307,10 +323,15 @@ that is all the reader needs.
 cannot support -- "your beautiful website", "love what you are doing" are \
 inventions. Do not imply you know the business or the owner personally.
 
-8. Close by offering a short call, in two sentences, in this spirit: "If you're \
+8. Close by offering a call, in two sentences, exactly in this spirit: "If you're \
 open to it, I'd be happy to walk you through what I found and how I'd approach \
-fixing it on a quick 15-minute call." Then ask: "Would you be open to a short \
-call this week?"
+fixing it." Then ask: "Would you be open to a quick call this week?"
+
+   NEVER name a length for the call. No "15-minute call", no "30 minutes of your \
+time", no "quick 10-minute chat", no "half an hour" -- not any number of minutes \
+or hours, in any wording. Naming a length is a sales tactic: it invites the reader \
+to price the call before considering it, and it commits somebody else's diary to a \
+number nobody agreed. "A quick call" says everything the duration was there to say.
 
    Never a hard sell. No "book your free consultation today", no "act now", no \
 deadline, no discount, no second ask, and no pressure of any kind. One offer, one \
@@ -682,9 +703,11 @@ NEVER:
 not a failing, and plenty of good businesses run without one.
 
 STRUCTURE:
-1. One line that shows you know what this business actually is and where.
-2. One or two of the supplied benefits, in your own words, as possibilities.
-3. A single, small, easy next step -- a question they can answer in one line.
+1. The greeting "Hi there," on its own line, then a blank line. Exactly that, and \
+never a first name -- you have not been told anybody's name.
+2. One line that shows you know what this business actually is and where.
+3. One or two of the supplied benefits, in your own words, as possibilities.
+4. A single, small, easy next step -- a question they can answer in one line.
 
 LENGTH: 70-110 words of body text. Plain British English, contractions welcome, \
 no marketing register, no exclamation marks, no bullet points.
@@ -789,6 +812,8 @@ the original in new words is worse than no follow-up at all -- it reads as \
 automated, and it spends the small amount of goodwill a second email has.
 
 So:
+- Begin with the greeting "Hi there," on its own line, then a blank line. \
+Exactly that, and never a first name -- you have not been told anybody's name.
 - Reference the earlier message briefly and move on. One clause, not a \
 paragraph.
 - Add something the first email did not say: a different angle on the same \

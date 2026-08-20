@@ -1,7 +1,7 @@
 """
 One test that reads a real public website.
 
-Opt-in, and skipped without `OUTREACH_LIVE_TESTS=1` and a network. It exists because
+Opt-in, and skipped without `LIVE_WEB_TESTS=1` and a network. It exists because
 every other crawler test uses HTML this repository wrote, and HTML this repository
 wrote is HTML that behaves. Nothing here sends an email or calls a paid API.
 """

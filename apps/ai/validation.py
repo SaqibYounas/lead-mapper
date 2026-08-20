@@ -74,7 +74,8 @@ BANNED_PHRASES = (
     "seamless digital experience", "potential business benefit",
     "conversion optimization opportunities", "conversion optimisation "
     "opportunities", "significant opportunities", "seo audit report",
-    # Hard-sell closes. A 15-minute call is fine to offer -- these are not.
+    # Hard-sell closes. Offering a call is fine -- these are not. (A *timed* call is
+    # refused separately, by `call_duration_problem`.)
     "book a call now", "book your free consultation", "free consultation today",
     "act now", "limited time", "don't miss out", "last chance",
     "special offer", "discount if you",
@@ -124,9 +125,6 @@ _SHOUTING_ALLOWED = {"VAT", "LLC", "LTD", "USA", "SEO", "PDF", "FAQ", "GDPR",
 #: each with an explanation of why it matters, and 150 words cannot do that -- a
 #: short draft here means the explanations were skipped, which is the whole value of
 #: the email.
-#:
-#: `compose.REPLY_LINE` (19 words) is appended before sending, so the delivered email
-#: runs a little longer than these numbers.
 EMAIL_MIN_WORDS = styles.DEFAULT_STYLE.min_words
 EMAIL_MAX_WORDS = styles.DEFAULT_STYLE.max_words
 def style_problem(email: GeneratedEmail,
@@ -199,8 +197,11 @@ VAGUE_PATTERNS = (
     "noticed a few things", "noticed some things", "noticed a couple of things",
 )
 #: Metric names and shapes that belong in the audit trail, not in an email. The
-#: numeric patterns are deliberately narrow -- "15-minute call" and "20 years"
+#: numeric patterns are deliberately narrow -- "20 years in business" and "3 pages"
 #: are fine, "4.8s" and "load_ms=920" are not.
+#:
+#: A number of minutes is not caught here either, and should not be: it is not a
+#: measurement. It is refused for a different reason, by `call_duration_problem`.
 METRIC_PATTERNS = (
     "load_ms", "page_kb", "cta_count", "word_count", "title_length",
     "images_missing_alt", "meta_description_length", "viewport_meta",
@@ -223,12 +224,92 @@ def draft_problem(email: GeneratedEmail, findings: list | None,
     lists both is more likely to fix both.
     """
     problems = [
-        problem for problem in (specificity_problem(email, findings),
+        problem for problem in (greeting_problem(email),
+                                call_duration_problem(email),
+                                specificity_problem(email, findings),
                                 traceability_problem(email, findings),
                                 style_problem(email, style, business_name))
         if problem
     ]
     return " ".join(problems)
+
+
+#: A named length for the offered call. Matched as a duration attached to a unit, so
+#: "20 years in business" and "3 pages" are untouched -- only minutes and hours.
+#:
+#: The offer is "a quick call" with no number in it. Naming a length invites the reader
+#: to price the call before considering it, and commits somebody else's diary to a figure
+#: nobody agreed. Written as a pattern rather than a phrase list because the wordings are
+#: endless -- "15-minute", "15 minute", "fifteen-minute", "half an hour", "30 mins".
+_CALL_DURATION = re.compile(
+    r"\b\d+\s*[-‐-―]?\s*(?:minute|min|mins|hour|hr|hrs)\b"
+    r"|\b(?:ten|fifteen|twenty|thirty|forty|forty-five|sixty)\s*"
+    r"[-‐-―]?\s*(?:minute|min|mins|hour)\b"
+    r"|\bhalf an hour\b"
+    r"|\bquarter of an hour\b",
+    re.I,
+)
+
+
+def call_duration_problem(email: GeneratedEmail) -> str:
+    """"" if the close names no length for the call, otherwise what to change.
+
+    Separate from the banned-phrase list because this is a shape, not a phrase: the
+    wordings are endless and a list would always be one behind the model.
+
+    The hyphen class covers the real ones a model emits -- ASCII `-`, and the Unicode
+    hyphen, figure dash, en dash and em dash, which is what "15‑minute" usually contains
+    when it comes back from a provider.
+    """
+    match = _CALL_DURATION.search(email.body or "")
+    if not match:
+        return ""
+    return (f'Remove "{match.group(0).strip()}" -- do not name a length for the call. '
+            'Offer "a quick call" and let the reader decide how long it needs to be.')
+
+
+#: The one greeting every outgoing email opens with.
+#:
+#: Fixed rather than chosen, and deliberately impersonal. Nothing in a campaign draft
+#: carries a person's name -- `EmailDraft` has `business_name` and nothing else -- so a
+#: first name here could only be a guess, and a cold email that opens with the wrong
+#: name is worse than one that opens with none.
+GREETING = "Hi there,"
+
+#: Openings that are a greeting but not the one asked for. Matched at the start of the
+#: body only, so a "hello" inside a sentence is not a false positive.
+GREETING_ALTERNATIVES = (
+    "hi ", "hi,", "hello", "hey", "dear ", "good morning", "good afternoon",
+    "good evening", "greetings", "to whom",
+)
+
+
+def greeting_problem(email: GeneratedEmail) -> str:
+    """"" if the body opens with the greeting, otherwise what to change.
+
+    Checked rather than appended. Appending would be simpler, and it is what the old
+    reply invitation did at the other end of the email -- but a greeting bolted on in
+    front of whatever the model wrote produces "Hi there,\\n\\nHi there, I had a look..."
+    the moment the model does it too, and the model does it most of the time. Asking for
+    it in the prompt and rejecting the draft that ignored it keeps one greeting in one
+    place, written by whoever wrote the rest of the sentence after it.
+
+    The return value is a revision note, because that is what the caller does with it.
+    """
+    body = (email.body or "").lstrip()
+    if not body:
+        return ""      # An empty body is a different problem, reported elsewhere.
+
+    first = body.splitlines()[0].strip()
+    if first.casefold() == GREETING.casefold():
+        return ""
+
+    lowered = first.casefold()
+    if lowered.startswith(GREETING_ALTERNATIVES):
+        return (f'Open with exactly "{GREETING}" on its own line, not '
+                f'"{first[:40]}". Do not use a name.')
+    return (f'Start the email with the greeting "{GREETING}" on its own line, '
+            "followed by a blank line, before the first sentence.")
 def specificity_problem(email: GeneratedEmail, findings: list | None) -> str:
     """"" if the email is specific enough to send, otherwise what is wrong.
 

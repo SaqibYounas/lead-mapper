@@ -234,8 +234,8 @@
     </section>
 
     {% if user.is_staff %}
-      {# Staff only, matching the endpoints behind it: this decides which database
-         every account's data is in, so it is not a per-user setting. #}
+      {% comment %} Staff only, matching the endpoints behind it: this decides which database
+         every account's data is in, so it is not a per-user setting. {% endcomment %}
       <section class="card card-lift" id="database-card">
         <div class="card-head">
           <h2 class="card-title">
@@ -378,6 +378,11 @@
                 <span class="spinner" aria-hidden="true"></span>
               </button>
             {% endif %}
+            <button type="button" class="btn btn-outline btn-sm mailbox-edit">
+              <svg class="icon icon-sm"><use href="#i-edit"/></svg>
+              <span class="btn-label">Edit</span>
+              <span class="spinner" aria-hidden="true"></span>
+            </button>
             <button type="button" class="btn btn-outline btn-sm mailbox-check">
               <svg class="icon icon-sm"><use href="#i-scan"/></svg>
               <span class="btn-label">Test connection</span>
@@ -413,10 +418,23 @@
              {% if not email_accounts %}open{% endif %}>
       <summary class="cred-add-toggle">
         <svg class="icon icon-sm"><use href="#i-plus-circle"/></svg>
-        Add a sending address
+        <span id="mailbox-form-title">Add a sending address</span>
       </summary>
 
       <div class="cred-add-body">
+        {% comment %} The account being edited, or empty for a new one. The only thing that
+           decides which mode this form is in, and the only field the browser adds
+           to the payload for an update -- `account_save` has always accepted it. {% endcomment %}
+        <input type="hidden" id="mb-id" name="id" value="">
+
+        <p class="banner banner-info is-hidden" id="mailbox-edit-note">
+          <svg class="icon"><use href="#i-info"/></svg>
+          <span>
+            Editing <strong id="mailbox-edit-name"></strong>. Leave the app password
+            blank to keep the one already stored — it cannot be shown, so blank means
+            unchanged rather than empty.
+          </span>
+        </p>
         <div class="field-row">
           <div class="field">
             <label class="label" for="mb-name">Name</label>
@@ -463,11 +481,17 @@
           <input type="password" class="input" id="mb-password" name="password"
                  maxlength="200" autocomplete="new-password" spellcheck="false"
                  placeholder="Paste the app password">
-          <p class="hint">
+          <p class="hint" id="mailbox-password-hint">
             Encrypted before it is stored, and cleared from this field the moment
             it is sent. It is never shown again — not here, not in any response,
             not in the logs. Most providers require an app-specific password
             rather than the account password.
+          </p>
+          <p class="hint is-hidden" id="mailbox-password-kept">
+            A password is already stored for this address
+            (<span class="mono" id="mailbox-password-mask"></span>). Leave this blank
+            to keep it, or paste a new one to replace it. To remove it entirely, use
+            <strong>Forget password</strong> on the card.
           </p>
         </div>
 
@@ -572,6 +596,10 @@
             <svg class="icon icon-sm"><use href="#i-check"/></svg>
             <span class="btn-label">Save address</span>
             <span class="spinner" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm is-hidden"
+                  id="mailbox-cancel">
+            <svg class="icon icon-sm"><use href="#i-x"/></svg> Cancel
           </button>
         </div>
 
@@ -947,6 +975,7 @@
           data-delete-url="{% url 'ai:credential_delete' 0 %}"></script>
   <script src="{% static 'js/accounts.js' %}"
           data-save-url="{% url 'outreach:account_save' %}"
+          data-edit-url="{% url 'outreach:account_edit' 0 %}"
           data-active-url="{% url 'outreach:account_active' 0 %}"
           data-test-url="{% url 'outreach:account_test' 0 %}"
           data-forget-url="{% url 'outreach:account_forget' 0 %}"

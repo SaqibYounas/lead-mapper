@@ -107,6 +107,23 @@ def account_save(request: HttpRequest) -> JsonResponse:
         "account": mailaccounts.account_status(saved),
         **_accounts_payload(request),
     })
+@require_GET
+def account_edit(request: HttpRequest, pk: int) -> JsonResponse:
+    """The current values of one sending address, so the form can fill itself.
+
+    A GET, because it changes nothing -- and scoped through `_my_account`, so an id in
+    the URL grants nothing on its own.
+
+    **No password.** `mailaccounts.editable_fields()` cannot return one, and that is the
+    whole reason the form treats an empty password field as "keep the stored one": there
+    is nothing to round-trip, so there is no endpoint that needs to hand one back. What
+    it does return is `configured` and `masked`, which is enough for the form to say
+    which password it is keeping without revealing it.
+    """
+    account = _my_account(request, pk)
+    return JsonResponse({"account": mailaccounts.editable_fields(account)})
+
+
 @require_POST
 def account_active(request: HttpRequest, pk: int) -> JsonResponse:
     """Switch one account on or off.

@@ -29,6 +29,7 @@ import time
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
+from apps.outreach import tasks
 from apps.outreach.services import websiteaudit as siteaudit
 
 
@@ -65,7 +66,9 @@ class Command(BaseCommand):
             self._loop(owner, limit, options["interval"])
             return
 
-        self._report(siteaudit.run_pending(owner=owner, limit=limit))
+        # Through `tasks`, not the service: the task records the WorkerRun the
+        # Follow-Ups page reports.
+        self._report(tasks.run_audits(owner=owner, limit=limit))
 
     # --- one pass ----------------------------------------------------------- #
 
@@ -116,7 +119,7 @@ class Command(BaseCommand):
         try:
             while not stopping["now"]:
                 try:
-                    outcomes = siteaudit.run_pending(owner=owner, limit=limit)
+                    outcomes = tasks.run_audits(owner=owner, limit=limit)
                 except Exception:  # noqa: BLE001 - outlives one bad pass
                     self.stderr.write(self.style.ERROR(
                         "A pass failed; carrying on."))
