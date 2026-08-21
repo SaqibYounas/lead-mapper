@@ -1,13 +1,6 @@
 """
 The responsive rules, checked structurally.
-
-**What this suite is and is not.** It cannot see pixels. There is no browser here, so
-nothing below proves that a page *looks* right at 320px — only that the structures which
-cause horizontal overflow are absent and the ones that prevent it are present. Visual
-confirmation at the widths in the brief is a manual step, and saying otherwise would be
-the kind of claim this project's tests exist to prevent.
-
-What it does catch, which is most of what actually breaks:
+ it does catch, which is most of what actually breaks:
 
   * a table that is not inside a scroll container, so the *page* scrolls instead of the
     table;
