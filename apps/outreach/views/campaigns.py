@@ -383,8 +383,6 @@ def workspace(request: HttpRequest, campaign_id) -> HttpResponse:
         "campaign": campaign,
         "provider": providers.PROVIDERS.get(campaign.provider),
         "has_smtp_password_env": bool(os.environ.get("OUTREACH_SMTP_PASSWORD")),
-        # Shown under every draft: it is appended at send time, so the review
-        # screen has to show it or the review is of the wrong text.
     })
 @require_GET
 def state(request: HttpRequest, campaign_id) -> JsonResponse:

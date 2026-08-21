@@ -276,11 +276,19 @@
     return node ? node.value.trim() : "";
   }
 
-  /** The provider's own note, so a Gmail app password is expected before it fails. */
+  /**
+   * The provider's own note, so a Gmail app password is expected before it fails.
+   *
+   * `select.options` is guarded as well as `select`. It always exists on a real
+   * `<select>`, so this looks like belt and braces -- but this function is now called
+   * from the edit flow, inside a promise, where a throw would abandon a half-filled
+   * form. Everything else in this file checks for null; this was the one place that
+   * assumed, and it is the one place with the most to lose from being wrong.
+   */
   function showProviderNote() {
     var select = field("provider");
     var note = document.getElementById("mailbox-provider-note");
-    if (!select || !note) return;
+    if (!select || !note || !select.options) return;
     var option = select.options[select.selectedIndex];
     note.textContent = option ? (option.dataset.note || "") : "";
   }
@@ -399,8 +407,35 @@
    * quietly rewrite both on the next save.
    */
   function loadForEdit(button, card, id) {
+    var box = (card && card.querySelector(".mailbox-result")) || addResult;
+
+    /*
+     * Everything inside a try, and the URL checked before it is used.
+     *
+     * `idUrl(undefined, id)` throws synchronously -- outside any promise -- so a missing
+     * `data-edit-url` on the script tag left the button spinning and disabled with
+     * nothing on screen, which reads exactly like a button that does nothing. A dead
+     * control with no message is the worst failure a form can have: there is nothing to
+     * act on and nothing to report.
+     */
+    if (!URLS.edit) {
+      result(box, "This page is out of date — reload it (Ctrl+Shift+R) and try again.",
+             "err");
+      return;
+    }
+
     LMUI.loading(button, true);
-    fetch(idUrl(URLS.edit, id), { headers: { "Accept": "application/json" } })
+    var request;
+    try {
+      request = fetch(idUrl(URLS.edit, id),
+                      { headers: { "Accept": "application/json" } });
+    } catch (error) {
+      LMUI.loading(button, false);
+      result(box, "Could not open that address: " + error.message, "err");
+      return;
+    }
+
+    request
       .then(function (response) {
         return response.json().then(function (data) {
           if (!response.ok) throw new Error(data.error || "Could not load it.");
@@ -415,10 +450,13 @@
         if (form) form.scrollIntoView({ behavior: "smooth", block: "center" });
         var name = field("name");
         if (name) name.focus();
+        // Said out loud, so a form that scrolled into view off-screen still reports
+        // that the click worked.
+        result(box, "Editing " + (account.name || "this address") +
+                    " — the form below is filled in.", "info");
       })
       .catch(function (error) {
-        var box = card ? card.querySelector(".mailbox-result") : null;
-        result(box || addResult, error.message, "err");
+        result(box, error.message, "err");
       })
       .then(function () { LMUI.loading(button, false); });
   }

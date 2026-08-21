@@ -139,6 +139,11 @@ class OverflowGuardTests(TestCase):
 
         The 150px floor is deliberate: below it these are icons, badges and short
         labels, not layout minimums, and flagging them would be noise.
+
+        `@media` lines are skipped, and that is not a loophole: `min-width` in a media
+        query is a *breakpoint*, not a box constraint, and reading one as a layout
+        minimum is a false positive this check produced the moment a `(min-width: 768px)`
+        query was added.
         """
         offenders = []
         for path in sorted(CSS.glob("*.css")):
@@ -146,7 +151,9 @@ class OverflowGuardTests(TestCase):
             selector = ""
             for number, line in enumerate(text.splitlines(), 1):
                 stripped = line.strip()
-                if stripped and not stripped.startswith(("/*", "*", "@")) and "{" in stripped:
+                if stripped.startswith("@"):
+                    continue
+                if stripped and not stripped.startswith(("/*", "*")) and "{" in stripped:
                     selector = stripped.split("{")[0].strip()
                 found = re.search(r"min-width:\s*(\d+)px", stripped)
                 if found and int(found.group(1)) >= 150:
@@ -320,10 +327,43 @@ class BreakpointTests(TestCase):
     def test_the_stylesheet_covers_phone_tablet_and_desktop(self):
         css = stylesheets()
 
-        # The drawer takes over below 1024, so a tablet gets it too.
-        self.assertIn("max-width: 1023px", css)
-        # Phone-specific stacking.
+        # Phone: the drawer.
         self.assertIn("max-width: 767px", css)
+        # Tablet: the header row stays, adaptively.
+        self.assertIn("(min-width: 768px) and (max-width: 1023px)", css)
+
+    def test_the_drawer_is_confined_to_phone_widths(self):
+        """It used to start at 1023px, and that reached real desktops.
+
+        Windows display scaling is ordinary — a 1440px screen at 150% reports about
+        960 CSS pixels — so a laptop landed under a 1023px breakpoint and was given a
+        hamburger instead of its header row. The brief asks for the 768–1023 band to be
+        *adaptive between the two*, not drawered.
+        """
+        css = declarations()
+
+        # No drawer rule may sit in a query that reaches past a phone.
+        self.assertNotIn("@media (max-width: 1023px)", css)
+        drawer = css.split("@media (max-width: 767px)", 1)[1]
+        self.assertIn(".nav-toggle {", drawer)
+        self.assertIn("z-index: 950", drawer)
+
+    def test_the_tablet_band_keeps_the_header_row(self):
+        css = declarations()
+        tablet = css.split("(min-width: 768px) and (max-width: 1023px)", 1)[1] \
+                    .split("@media", 1)[0]
+
+        # Icons without labels: the arrangement this project already had.
+        self.assertIn(".navlink span { display: none; }", tablet)
+        # And no drawer machinery in this band.
+        self.assertNotIn("position: fixed", tablet)
+
+    def test_the_javascript_breakpoint_matches_the_stylesheet(self):
+        """If they disagree, `nav-open` survives past the drawer and leaves a scrim
+        over a page that has no drawer."""
+        js = (REPO / "static" / "js" / "nav.js").read_text(encoding="utf-8")
+
+        self.assertIn('matchMedia("(min-width: 768px)")', js)
 
     def test_the_drawer_never_fills_the_screen(self):
         """`width: min(300px, 86vw)` — the page behind stays visible, which is what
@@ -351,7 +391,7 @@ class BreakpointTests(TestCase):
         `fixed`, so nothing structural depended on it.
         """
         css = declarations()
-        drawer_widths = css.split("@media (max-width: 1023px)", 1)[1]                             .split("@media (max-width: 767px)", 1)[0]
+        drawer_widths = css.split("@media (max-width: 767px)", 1)[1]
 
         self.assertIn("backdrop-filter: none", drawer_widths)
         # And the drawer really is viewport-fixed, which is what the above enables.
@@ -362,7 +402,7 @@ class BreakpointTests(TestCase):
         """The old treatment hid them: `.navlink span { display: none }` at 860px left
         eight unlabelled icons. In a drawer the labels are the whole point."""
         css = declarations()
-        drawer_widths = css.split("@media (max-width: 1023px)", 1)[1]                             .split("@media (max-width: 767px)", 1)[0]
+        drawer_widths = css.split("@media (max-width: 767px)", 1)[1]
 
         self.assertIn(".navlink span { display: inline; }", drawer_widths)
 
