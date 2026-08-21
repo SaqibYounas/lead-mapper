@@ -30,9 +30,14 @@
   // Nothing to wire on a page that does not include the header.
   if (!toggle || !drawer || !scrim) return;
 
-  // The width the CSS hands the nav back to the header row at. Kept in step with the
-  // `max-width: 1023px` query by name, so the two cannot drift silently.
-  var DESKTOP = window.matchMedia("(min-width: 1024px)");
+  // The width at which the CSS hands the nav back to the header row. Must match the
+  // `@media (max-width: 767px)` query in style.css: above it there is no drawer, so a
+  // `nav-open` body class left behind would put a scrim over a page that has none.
+  //
+  // 768 rather than 1024 deliberately. The drawer used to start at 1023px, which meant
+  // an ordinary Windows laptop at 150% display scaling -- about 960 CSS pixels on a
+  // 1440px screen -- got a hamburger instead of its header row.
+  var DESKTOP = window.matchMedia("(min-width: 768px)");
 
   var lastFocused = null;
 

@@ -1938,7 +1938,32 @@ a:hover { color: var(--p-700); }
   animation: fade-in var(--t) var(--ease);
 }
 
-@media (max-width: 1023px) {
+/* --------------------------------------------------------------------------
+   Tablet: 768-1023px. The header row stays; only the labels go.
+
+   The drawer used to start at 1023px, and that was wrong. Windows display
+   scaling is ordinary -- a 1440px screen at 150% reports about 960 CSS pixels --
+   so a real desktop landed under the breakpoint and got a hamburger. The brief
+   asks for the tablet range to be *adaptive between the two*, not drawered, and
+   this is that: eight icons and a brand fit a 768px header comfortably, which is
+   the arrangement this project already had and the brief said to preserve.
+   -------------------------------------------------------------------------- */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .topbar { gap: var(--sp-3); padding: 0 var(--sp-4); }
+  .brand-sub { display: none; }
+  /* Icons only, with the accessible name kept in the markup. */
+  .navlink span { display: none; }
+  .navlink { padding: 8px; }
+  .account-who { display: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Phone: up to 767px. The drawer.
+
+   Below 768px eight icons plus a brand plus an account block genuinely do not
+   fit, which is where a drawer earns its place.
+   -------------------------------------------------------------------------- */
+@media (max-width: 767px) {
   .nav-toggle {
     display: inline-flex;
     align-items: center;
@@ -2068,9 +2093,7 @@ a:hover { color: var(--p-700); }
   }
 
   .brand-sub { display: none; }
-}
 
-@media (max-width: 767px) {
   /* One column everywhere on a phone. `auto-fit` with a `min()` already collapses
      most grids, but the ones with an explicit two-column rule need telling. */
   .settings-grid,
@@ -2137,8 +2160,9 @@ a:hover { color: var(--p-700); }
   .kv dt { margin-top: var(--sp-2); }
 }
 
-/* A phone in landscape, or any short window: the drawer must still scroll. */
-@media (max-height: 480px) and (max-width: 1023px) {
+/* A phone in landscape, or any short window: the drawer must still scroll. Bounded to
+   the width where the drawer exists, which is now 767px. */
+@media (max-height: 480px) and (max-width: 767px) {
   .topnav { padding-top: var(--sp-2); padding-bottom: var(--sp-2); }
   .navlink { padding: 9px 14px; }
 }
