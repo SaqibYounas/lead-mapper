@@ -14,8 +14,6 @@
   {% endif %}
 
   {% comment %}
-    The form-level error. A live region so a failed submit is announced, and
-    always present so the announcement is not missed on first render.
   {% endcomment %}
   <p class="banner banner-err {% if not error %}is-hidden{% endif %}" id="form-error"
      role="alert" aria-live="assertive">
