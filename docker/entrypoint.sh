@@ -1,8 +1,4 @@
 #!/bin/sh
-# Prepare the writable state, then hand over to whatever was asked for.
-#
-# Everything here is idempotent, because it runs on every container start -- a
-# restart, a redeploy, a crash loop. Nothing here destroys data.
 set -eu
 
 DB="${DJANGO_DATA_DIR:-/data}/outreach.sqlite3"
