@@ -15,9 +15,6 @@ echo "    settings: ${DJANGO_SETTINGS_MODULE:-config.settings.development (manag
 
 case "${DJANGO_SETTINGS_MODULE:-}" in
     *development)
-        # Not fatal: the development override deliberately does this, and a laptop is
-        # entitled to run whatever it likes. But it is worth being loud about, because
-        # the same line on a public box means DEBUG is on and ALLOWED_HOSTS is "*".
         echo "WARNING: running with the DEVELOPMENT settings -- DEBUG is on and any" >&2
         echo "         Host header is accepted. Correct for a laptop; on a reachable" >&2
         echo "         machine set DJANGO_SETTINGS_MODULE=config.settings.production." >&2
