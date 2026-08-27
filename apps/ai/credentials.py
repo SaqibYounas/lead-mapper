@@ -1,46 +1,4 @@
-"""
-The one place AI provider credentials come from.
 
-Every backend asks this module; none of them reads an environment variable of its
-own any more. That is the whole point -- credential resolution scattered across
-five files is how a provider ends up quietly using another provider's key, or
-keeps working from `.env` after the user thought they had changed it in Settings.
-
-Providers are parents; credentials are children. One account may hold four
-OpenAI keys, and exactly one of them is *active* -- that is the one every AI
-feature uses, and switching it needs no code change anywhere.
-
-Resolution order, per provider, for one account:
-
-  1. **The active child credential** saved through Settings, encrypted at rest.
-  2. **Environment** -- the `.env` variables the project already supported.
-  3. **A CLI profile**, for Anthropic only, where `ant auth login` leaves a
-     token the SDK finds on its own.
-  4. Not configured.
-
-An active child therefore overrides `.env`, and deactivating or deleting it falls
-straight back to `.env` with no further action. An existing deployment that only
-ever used `.env` behaves exactly as it did before.
-
-Whose credentials apply comes from `apps.ai.context`, set per request by
-middleware and per background job by the runner. **With no account in context the
-resolver uses environment credentials only** -- it never reaches for "whichever
-database credential exists", so a call from an unset context cannot borrow an
-account's keys.
-
-Secrets handling, in one place so it can be audited in one place:
-
-  * stored encrypted with Fernet, under a key derived from DJANGO_SECRET_KEY;
-  * `status()` is the only thing the UI ever sees, and it carries a masked hint
-    (last four characters) rather than the key;
-  * the plaintext leaves this module only through `resolve()`, which is called
-    exclusively by server-side backend code;
-  * nothing here logs, formats or raises a message containing a key.
-
-Rotating DJANGO_SECRET_KEY makes stored credentials undecryptable. That is
-treated as "the database credential is unusable, fall back to the environment"
-and reported plainly, rather than crashing a campaign mid-run.
-"""
 
 from __future__ import annotations
 
