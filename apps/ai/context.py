@@ -79,13 +79,6 @@ class AiOwnerMiddleware:
             reset_owner(token)
 
 
-# --------------------------------------------------------------------------- #
-# Forcing one specific credential
-# --------------------------------------------------------------------------- #
-
-#: When set, the resolver uses this child credential rather than the active one.
-#: Two callers need that: the per-credential connection test, and the fallback
-#: path, which tries a spare key without changing which one is active.
 _forced: contextvars.ContextVar = contextvars.ContextVar(
     "ai_credential", default=None)
 

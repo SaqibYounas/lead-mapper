@@ -18,26 +18,6 @@ QUOTA = "quota"
 
 
 class AiError(RuntimeError):
-    """Generation failed for a reason worth showing the user.
-
-    `retryable` marks the failures that a second attempt a few seconds later can
-    genuinely fix -- a rate limit, a dropped connection, a 5xx, a reply cut off
-    mid-JSON. It is deliberately *not* set for missing credentials, an unknown
-    model, or a context that exceeds the provider's per-request ceiling: those
-    fail identically every time, and retrying each of 25 leads would add minutes
-    to a run to arrive at the same error.
-
-    `category` is set to RATE_LIMIT or QUOTA when the provider said so. The two
-    are handled completely differently -- one is waited out, the other stops the
-    run until the allowance resets or the user picks another provider -- so the
-    distinction is carried on the error rather than guessed at from its text
-    later.
-
-    `retry_after` is the provider's own answer, in seconds, when it gave one. A
-    provider that says "try again in 8 seconds" knows better than any backoff
-    formula, so that number is used in preference to one.
-    """
-
     def __init__(self, *args, retryable: bool = False, category: str = "",
                  retry_after: float | None = None):
         super().__init__(*args)
@@ -56,10 +36,7 @@ class AiError(RuntimeError):
         return self.category == QUOTA
 
 
-#: Words that mean "this allowance resets on a clock you cannot wait out".
-#: Checked against the provider's message because the HTTP status is the same 429
-#: either way -- OpenAI's `insufficient_quota`, Groq's per-day limit and Gemini's
-#: exhausted free tier all arrive as one.
+
 _QUOTA_MARKERS = (
     "insufficient_quota", "insufficient quota", "exceeded your current quota",
     "quota exceeded", "quota_exceeded", "billing", "credit balance",
@@ -71,12 +48,6 @@ _QUOTA_MARKERS = (
 
 
 def classify_rate_limit(message: str) -> str:
-    """RATE_LIMIT or QUOTA, from what the provider actually said.
-
-    Defaults to RATE_LIMIT: treating a per-minute limit as an exhausted quota
-    would stop a run that a 30-second wait would have finished, and that is the
-    more expensive mistake of the two.
-    """
     flat = " ".join((message or "").lower().split())
     return QUOTA if any(marker in flat for marker in _QUOTA_MARKERS) else RATE_LIMIT
 
@@ -92,19 +63,7 @@ _UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0, None: 1.0, "": 1
 
 
 def retry_after_of(error: Exception) -> float | None:
-    """The provider's own retry delay in seconds, or None.
 
-    Two places to look, in order of trustworthiness:
-
-      1. the `Retry-After` header, which is the standard answer and is what the
-         brief says to respect;
-      2. the message text, because several providers put "try again in 8.5s" in
-         the body and send no header at all.
-
-    Anything unparseable returns None, and the caller falls back to its own
-    backoff. A wrong number here would either hammer the provider or idle a run
-    for an hour, so a guess is worse than no answer.
-    """
     header = _header_delay(error)
     if header is not None:
         return header
